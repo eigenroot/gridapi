@@ -1,3 +1,4 @@
+using Grid.Api.Features.Auth;
 using System.Security.Cryptography;
 using System.Text;
 using Grid.Api.Common;
@@ -142,7 +143,7 @@ public static class ServiceRequestEndpoints
     private static async Task<EnvelopeResult<ServiceRequestResponse>> Create(
         CreateServiceRequest body, HttpContext http, CurrentConsumer current, GridDbContext db,
         ServicePaymentService payments, Dispatcher dispatcher, IOptions<MarketplaceOptions> options,
-        TimeProvider time, CancellationToken ct)
+        TimeProvider time, ReviewAccounts reviewAccounts, CancellationToken ct)
     {
         var config = options.Value;
         if (!config.Enabled)
@@ -154,6 +155,7 @@ public static class ServiceRequestEndpoints
         var keyHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
         var consumer = await current.LoadAsync(ct);
+        reviewAccounts.RequireRealAccount(consumer);
         var replay = await db.ServiceRequests.SingleOrDefaultAsync(
             r => r.CustomerConsumerId == consumer.Id && r.IdempotencyKeyHash == keyHash, ct);
         if (replay is not null) return Envelope.Ok(await ResponseAsync(db, replay.Id, ct));
@@ -232,10 +234,11 @@ public static class ServiceRequestEndpoints
     /// <summary>Prompts the wallet again for a booking whose payment failed or was never approved.</summary>
     private static async Task<EnvelopeResult<ServiceRequestResponse>> Pay(
         Guid id, HttpRequest http, CurrentConsumer current, GridDbContext db, ServicePaymentService payments,
-        Dispatcher dispatcher, CancellationToken ct)
+        Dispatcher dispatcher, ReviewAccounts reviewAccounts, CancellationToken ct)
     {
         var body = await OptionalBody.ReadAsync<PayServiceRequest>(http, ct);
         var consumer = await current.LoadAsync(ct);
+        reviewAccounts.RequireRealAccount(consumer);
         var request = await FindOwnedAsync(db, consumer.Id, id, ct);
         if (request.Status != ServiceRequestStatus.PaymentFailed)
             throw Errors.Conflict("services.payment_not_retryable", "This booking isn't waiting for a new payment.");

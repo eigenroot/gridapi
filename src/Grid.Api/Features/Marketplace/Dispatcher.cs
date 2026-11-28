@@ -24,6 +24,7 @@ public sealed class Dispatcher(
     IOptions<MarketplaceOptions> options,
     TimeProvider time,
     ServicePayments.ServicePaymentService payments,
+    Auth.ReviewAccounts reviewAccounts,
     ILogger<Dispatcher> logger)
 {
     private const string OneOfferPerProviderIndex = "ix_job_offers_service_request_id_provider_account_id";
@@ -101,12 +102,15 @@ public sealed class Dispatcher(
         var point = GeoPoint.From(request.Latitude, request.Longitude) ?? area?.Centre;
         if (point is null) return [];
 
+        // App-store review providers never get real customers' jobs.
+        var reviewPhones = reviewAccounts.Phones.ToList();
         var rows = await (
             from account in db.ProviderAccounts
             join offering in db.ProviderOfferings on account.Id equals offering.ProviderAccountId
             where account.VerificationStatus == ProviderVerificationStatus.Approved
                   && account.OperatingStatus == OperatingStatus.Online
                   && account.OwnerConsumerId != request.CustomerConsumerId
+                  && !db.Consumers.Any(c => c.Id == account.OwnerConsumerId && reviewPhones.Contains(c.PhoneNumber))
                   && offering.ServiceCategoryId == request.ServiceCategoryId
                   && offering.IsActive
                   && !db.JobOffers.Any(o => o.ServiceRequestId == request.Id && o.ProviderAccountId == account.Id)

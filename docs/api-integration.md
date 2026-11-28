@@ -92,6 +92,16 @@ is configured for. The code is GRID's own, so it doesn't matter to the client wh
 - A code lasts 5 minutes; after that, or once used, it returns `auth.otp_expired`.
 - If SMS delivery fails, the response is **503** `sms.unavailable` and no cooldown is spent.
 
+**App-store review accounts.** Google and Apple reviewers can't receive a Ghanaian SMS, so the
+numbers in `Otp:ReviewNumbers` sign in with a fixed code and get no SMS. That code is shared
+with the stores, so these accounts are read-only where money or real people are involved:
+
+- Paying a bill (`POST /orders`) or booking a service (`POST /service-requests`, `/pay`) returns
+  **403** `review.read_only`. Show the message; everything else works as normal.
+- A review provider account, even approved and online, is never offered real customers' jobs.
+- The API refuses to start if a review number is malformed, its code isn't `Otp:Length` digits,
+  or it is also in `Ops:Operators`.
+
 ## Consumer profile, homes and saved accounts
 
 ```
@@ -317,6 +327,7 @@ most).
 | `auth.otp_rate_limited` | Too many code requests; wait `detail.retryAfterSeconds` |
 | `auth.refresh_invalid` | Refresh token unknown, expired, revoked or reused — sign in again |
 | `sms.unavailable` | No SMS provider accepted the code; try again shortly |
+| `review.read_only` | An app-store review account tried to pay or book (**403**); show the message |
 | `consumers.suspended` | Account suspended by GRID |
 | `validation.failed` | `error.fields[]` lists each `{ field, message }` |
 | `properties.not_found` / `utility_accounts.not_found` | Missing, archived or someone else's |

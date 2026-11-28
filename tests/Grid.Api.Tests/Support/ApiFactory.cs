@@ -30,6 +30,13 @@ public partial class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>The one phone number allowed to use <c>/ops</c>.</summary>
     public const string OpsPhone = "0209000001";
 
+    /// <summary>App-store review numbers and their fixed codes; they get no SMS.</summary>
+    public static readonly IReadOnlyDictionary<string, string> ReviewNumbers = new Dictionary<string, string>
+    {
+        ["0209999999"] = "424242",
+        ["0209999998"] = "135790",
+    };
+
     /// <summary>Service bookings are paid at once unless a test brings Hubtel in.</summary>
     protected virtual string PaymentMode => "Simulated";
 
@@ -49,7 +56,7 @@ public partial class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimits:OtpPerIpPerHour", "10000");
         builder.UseSetting("Otp:DevelopmentMode", "false");
         builder.UseSetting("Otp:Pepper", "test-pepper-0123456789-0123456789-0123");
-        builder.UseSetting("Otp:ReviewNumbers:0209999999", "424242");
+        foreach (var (phone, code) in ReviewNumbers) builder.UseSetting($"Otp:ReviewNumbers:{phone}", code);
         builder.UseSetting("Jwt:SigningKey", "test-signing-key-0123456789-0123456789");
         builder.UseSetting("Sms:Provider", "Log");
         builder.UseSetting("Kyc:Provider", "None");
@@ -121,7 +128,7 @@ public partial class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await Json.ExpectSuccessAsync(request);
 
         var verify = await client.PostAsJsonAsync("/api/v1/auth/otp/verify",
-            new { phoneNumber = phone, code = Sms.LastCodeFor(phone), fullName });
+            new { phoneNumber = phone, code = ReviewNumbers.GetValueOrDefault(phone) ?? Sms.LastCodeFor(phone), fullName });
         var data = await Json.ExpectSuccessAsync(verify);
 
         client.DefaultRequestHeaders.Authorization =

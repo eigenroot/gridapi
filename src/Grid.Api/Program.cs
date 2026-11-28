@@ -43,11 +43,13 @@ services.AddOptions<MediaOptions>().Bind(config.GetSection(MediaOptions.Section)
 services.AddOptions<PayoutOptions>().Bind(config.GetSection(PayoutOptions.Section)).ValidateOnStart();
 services.AddOptions<BillPaymentOptions>().Bind(config.GetSection(BillPaymentOptions.Section)).ValidateOnStart();
 services.AddOptions<MarketplaceOptions>().Bind(config.GetSection(MarketplaceOptions.Section)).ValidateOnStart();
-services.AddOptions<OpsOptions>().Bind(config.GetSection(OpsOptions.Section));
+services.AddOptions<OpsOptions>().Bind(config.GetSection(OpsOptions.Section)).ValidateOnStart();
 services.AddOptions<LeadOptions>().Bind(config.GetSection(LeadOptions.Section)).ValidateOnStart();
 services.AddSingleton<IValidateOptions<LeadOptions>, LeadOptionsValidator>();
 services.AddSingleton<IValidateOptions<MarketplaceOptions>, MarketplaceOptionsValidator>();
 services.AddSingleton<IValidateOptions<OtpOptions>, OtpOptionsValidator>();
+services.AddSingleton<IValidateOptions<OpsOptions>, ReviewNumbersNotOperatorsValidator>();
+services.AddSingleton<ReviewAccounts>();
 services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
 services.AddSingleton<IValidateOptions<SmsOptions>, SmsOptionsValidator>();
 services.AddSingleton<IValidateOptions<KycOptions>, KycOptionsValidator>();

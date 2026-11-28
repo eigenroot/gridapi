@@ -1,4 +1,5 @@
 using System.Text;
+using Grid.Api.Common;
 using Microsoft.Extensions.Options;
 
 namespace Grid.Api.Features.Auth;
@@ -53,6 +54,13 @@ public sealed class OtpOptionsValidator : IValidateOptions<OtpOptions>
         if (o.TtlSeconds < 60) failures.Add("Otp:TtlSeconds must be at least 60.");
         if (o.MaxAttempts < 1) failures.Add("Otp:MaxAttempts must be at least 1.");
         if (o.MaxRequestsPerPhonePerHour < 1) failures.Add("Otp:MaxRequestsPerPhonePerHour must be at least 1.");
+        foreach (var (phone, code) in o.ReviewNumbers)
+        {
+            if (!PhoneNumbers.TryNormalize(phone, out _))
+                failures.Add($"Otp:ReviewNumbers: {phone} isn't a Ghana mobile number.");
+            if (code.Length != o.Length || !code.All(char.IsAsciiDigit))
+                failures.Add($"Otp:ReviewNumbers: the code for {phone} must be {o.Length} digits.");
+        }
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }

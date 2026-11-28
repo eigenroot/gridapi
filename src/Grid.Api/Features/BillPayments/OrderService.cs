@@ -1,3 +1,4 @@
+using Grid.Api.Features.Auth;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,7 +16,7 @@ namespace Grid.Api.Features.BillPayments;
 /// The customer side: look a bill up, place an order (which prompts the wallet), and read orders.
 /// </summary>
 public sealed class OrderService(GridDbContext db, CurrentConsumer current, HubtelPayments hubtel, OrderTransitions transitions,
-    CallbackUrls callbacks, IOptions<BillPaymentOptions> options, TimeProvider time)
+    CallbackUrls callbacks, IOptions<BillPaymentOptions> options, TimeProvider time, ReviewAccounts reviewAccounts)
 {
     private BillPaymentOptions Config => options.Value;
     private DateTimeOffset Now => time.GetUtcNow();
@@ -48,8 +49,9 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
     /// </summary>
     public async Task<OrderResponse> CreateAsync(CreateOrderRequest request, string idempotencyKey, CancellationToken ct)
     {
-        Config.RequireEnabled();
         var consumer = await current.LoadAsync(ct);
+        reviewAccounts.RequireRealAccount(consumer);
+        Config.RequireEnabled();
         var keyHash = KeyHash(idempotencyKey);
         var requestHash = Hash(JsonSerializer.Serialize(request));
         if (await FindReplayAsync(consumer.Id, keyHash, requestHash, ct) is { } replay) return await DescribeAsync(replay, ct);

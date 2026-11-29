@@ -2694,6 +2694,10 @@ namespace Grid.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("default_property_id");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
                     b.Property<string>("Email")
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)")

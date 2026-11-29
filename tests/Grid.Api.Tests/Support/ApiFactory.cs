@@ -101,6 +101,14 @@ public partial class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return client;
     }
 
+    /// <summary>Whether the media store still holds anything under <paramref name="key"/>.</summary>
+    public async Task<bool> MediaExistsAsync(string key)
+    {
+        using var scope = Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<Features.Media.IMediaStore>();
+        return await store.SizeAsync(key, CancellationToken.None) is not null;
+    }
+
     public async Task<T> WithDbAsync<T>(Func<GridDbContext, Task<T>> work)
     {
         using var scope = Services.CreateScope();

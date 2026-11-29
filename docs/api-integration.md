@@ -132,6 +132,22 @@ GET  /utility-accounts/{id}           PUT  /utility-accounts/{id}  DELETE /utili
   - `lastPaidAt` and `lastAmount` come from the newest delivered bill paid with that saved account.
     `dueDate` is always null, because no biller reports one.
 
+## Deleting an account
+
+`DELETE /consumers/me` deletes the caller's GRID account. GRID Home and GRID Pro share one account
+per phone number, so this deletes both; say so in the confirmation. Both apps offer it, and the
+website's `/account/delete` page explains it, as Google Play and the App Store require.
+
+- **409** `account.deletion_blocked` while something is still under way: a bill payment or refund
+  going through, a booking or job in progress, or money GRID still owes a provider. `message` is
+  the first reason; `detail.reasons` lists them all. Show them; nothing was deleted.
+- On success the session ends at once (any further call is **401**), so sign out locally.
+- **Erased:** name, email, phone (freed, so the number can sign up again as a new account), home
+  addresses, saved utility accounts, addresses on past bookings, the provider profile, ID and
+  portfolio images (deleted from storage), payout account numbers, support messages and sessions.
+- **Kept**, no longer tied to a name: bill payment, booking, earning and payout records, which GRID
+  must keep as financial records.
+
 ## Bill payments
 
 Bills are paid through Hubtel. The full contract, states and operations guide are in
@@ -327,6 +343,7 @@ most).
 | `auth.otp_rate_limited` | Too many code requests; wait `detail.retryAfterSeconds` |
 | `auth.refresh_invalid` | Refresh token unknown, expired, revoked or reused — sign in again |
 | `sms.unavailable` | No SMS provider accepted the code; try again shortly |
+| `account.deletion_blocked` | Account deletion has to wait (**409**); show `detail.reasons` |
 | `review.read_only` | An app-store review account tried to pay or book (**403**); show the message |
 | `consumers.suspended` | Account suspended by GRID |
 | `validation.failed` | `error.fields[]` lists each `{ field, message }` |

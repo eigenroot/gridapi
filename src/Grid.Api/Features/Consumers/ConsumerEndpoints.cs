@@ -13,6 +13,22 @@ public static class ConsumerEndpoints
         me.MapGet("", Get);
         me.MapPut("", Update);
         me.MapPut("/default-property", SetDefaultProperty);
+        me.MapDelete("", Delete);
+    }
+
+    /// <summary>
+    /// Deletes the caller's GRID account (Home and Pro share one). 409 <c>account.deletion_blocked</c>
+    /// with <c>detail.reasons</c> while a payment, booking or job is still under way or GRID owes them.
+    /// </summary>
+    private static async Task<EnvelopeResult<object>> Delete(CurrentConsumer current, AccountDeletion deletion, CancellationToken ct)
+    {
+        var consumer = await current.LoadAsync(ct);
+        var reasons = await deletion.BlockersAsync(consumer, ct);
+        if (reasons.Count > 0)
+            throw new ApiException(409, "account.deletion_blocked", reasons[0], new { reasons });
+
+        await deletion.DeleteAsync(consumer, ct);
+        return Envelope.Empty();
     }
 
     private static async Task<EnvelopeResult<ConsumerResponse>> Get(CurrentConsumer current, CancellationToken ct) =>

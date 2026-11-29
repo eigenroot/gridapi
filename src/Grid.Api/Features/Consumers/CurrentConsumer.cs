@@ -21,12 +21,14 @@ public sealed class CurrentConsumer(IHttpContextAccessor accessor, GridDbContext
         }
     }
 
-    /// <summary>Loads the consumer for update; rejects suspended accounts.</summary>
+    /// <summary>Loads the consumer for update; rejects suspended and deleted accounts.</summary>
     public async Task<Consumer> LoadAsync(CancellationToken ct)
     {
         var id = Id;
         var consumer = await db.Consumers.SingleOrDefaultAsync(c => c.Id == id, ct)
                        ?? throw Errors.Unauthenticated();
+        // A deleted account's access token can outlive it by a few minutes.
+        if (consumer.Status == ConsumerStatus.Deleted) throw Errors.Unauthenticated();
         if (consumer.Status == ConsumerStatus.Suspended) throw Errors.ConsumerSuspended();
         return consumer;
     }

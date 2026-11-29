@@ -3,7 +3,7 @@ using Grid.Api.Data;
 
 namespace Grid.Api.Features.Consumers;
 
-public enum ConsumerStatus { Active, Suspended }
+public enum ConsumerStatus { Active, Suspended, Deleted }
 
 public enum KycStatus { NotChecked, Pending, Verified, NotFound, Failed }
 
@@ -37,6 +37,9 @@ public sealed class Consumer : Entity
 
     public Guid? DefaultPropertyId { get; set; }
     public ConsumerStatus Status { get; set; } = ConsumerStatus.Active;
+
+    /// <summary>Set when the person deleted their account; see <c>AccountDeletion</c>.</summary>
+    public DateTimeOffset? DeletedAt { get; set; }
 
     public AppKind FirstSeenApp { get; set; }
     public AppKind LastLoginApp { get; set; }

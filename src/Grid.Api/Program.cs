@@ -120,6 +120,7 @@ services.AddHostedService<BillPaymentWorker>();
 
 // ---- Auth ----
 services.AddScoped<OtpService>();
+services.AddScoped<AccountDeletion>();
 services.AddScoped<TokenService>();
 services.AddScoped<CurrentConsumer>();
 

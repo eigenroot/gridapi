@@ -1037,6 +1037,71 @@ namespace Grid.Api.Data.Migrations
                         },
                         new
                         {
+                            Id = new Guid("322edd31-1906-06c8-ec07-b2fc2f655702"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsActive = true,
+                            Latitude = 5.6817000000000002,
+                            Longitude = -0.2394,
+                            Name = "Kwabenya",
+                            RadiusKm = 3.0,
+                            Region = "Greater Accra",
+                            SortOrder = 21,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            Id = new Guid("fdd3ec09-38f4-ee7f-fc18-4071dcce4b27"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsActive = true,
+                            Latitude = 5.665,
+                            Longitude = -0.20499999999999999,
+                            Name = "Haatso",
+                            RadiusKm = 2.5,
+                            Region = "Greater Accra",
+                            SortOrder = 22,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            Id = new Guid("55fb28e9-ff8a-615d-a9e3-262e95d418ea"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsActive = true,
+                            Latitude = 5.5620000000000003,
+                            Longitude = -0.20899999999999999,
+                            Name = "Adabraka",
+                            RadiusKm = 1.5,
+                            Region = "Greater Accra",
+                            SortOrder = 23,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            Id = new Guid("48ab4396-cf4c-f64a-5307-f7c357c630cf"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsActive = true,
+                            Latitude = 5.5700000000000003,
+                            Longitude = -0.20000000000000001,
+                            Name = "Asylum Down",
+                            RadiusKm = 1.2,
+                            Region = "Greater Accra",
+                            SortOrder = 24,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
+                            Id = new Guid("abb5d406-9202-0ae9-39d2-fefe3342da5d"),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            IsActive = true,
+                            Latitude = 5.577,
+                            Longitude = -0.21199999999999999,
+                            Name = "Kokomlemle",
+                            RadiusKm = 1.2,
+                            Region = "Greater Accra",
+                            SortOrder = 25,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        },
+                        new
+                        {
                             Id = new Guid("44b6ef07-4a90-d1dc-0680-144960df3e61"),
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             IsActive = true,
@@ -1045,7 +1110,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Ahodwo",
                             RadiusKm = 2.5,
                             Region = "Ashanti",
-                            SortOrder = 21,
+                            SortOrder = 26,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1058,7 +1123,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Asokwa",
                             RadiusKm = 2.5,
                             Region = "Ashanti",
-                            SortOrder = 22,
+                            SortOrder = 27,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1071,7 +1136,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Bantama",
                             RadiusKm = 2.5,
                             Region = "Ashanti",
-                            SortOrder = 23,
+                            SortOrder = 28,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1084,7 +1149,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Suame",
                             RadiusKm = 2.5,
                             Region = "Ashanti",
-                            SortOrder = 24,
+                            SortOrder = 29,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1097,7 +1162,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Tafo",
                             RadiusKm = 3.0,
                             Region = "Ashanti",
-                            SortOrder = 25,
+                            SortOrder = 30,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1110,7 +1175,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Ejisu",
                             RadiusKm = 5.0,
                             Region = "Ashanti",
-                            SortOrder = 26,
+                            SortOrder = 31,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1123,7 +1188,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Santasi",
                             RadiusKm = 3.0,
                             Region = "Ashanti",
-                            SortOrder = 27,
+                            SortOrder = 32,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1136,7 +1201,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Kwadaso",
                             RadiusKm = 3.0,
                             Region = "Ashanti",
-                            SortOrder = 28,
+                            SortOrder = 33,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1149,7 +1214,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Atonsu",
                             RadiusKm = 3.0,
                             Region = "Ashanti",
-                            SortOrder = 29,
+                            SortOrder = 34,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1162,7 +1227,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Obuasi",
                             RadiusKm = 6.0,
                             Region = "Ashanti",
-                            SortOrder = 30,
+                            SortOrder = 35,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1175,7 +1240,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Takoradi",
                             RadiusKm = 4.0,
                             Region = "Western",
-                            SortOrder = 31,
+                            SortOrder = 36,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1188,7 +1253,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Sekondi",
                             RadiusKm = 4.0,
                             Region = "Western",
-                            SortOrder = 32,
+                            SortOrder = 37,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1201,7 +1266,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Anaji",
                             RadiusKm = 3.0,
                             Region = "Western",
-                            SortOrder = 33,
+                            SortOrder = 38,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1214,7 +1279,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Airport Ridge",
                             RadiusKm = 2.0,
                             Region = "Western",
-                            SortOrder = 34,
+                            SortOrder = 39,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1227,7 +1292,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Effia",
                             RadiusKm = 3.0,
                             Region = "Western",
-                            SortOrder = 35,
+                            SortOrder = 40,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1240,7 +1305,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Tarkwa",
                             RadiusKm = 6.0,
                             Region = "Western",
-                            SortOrder = 36,
+                            SortOrder = 41,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1253,7 +1318,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Cape Coast",
                             RadiusKm = 6.0,
                             Region = "Central",
-                            SortOrder = 37,
+                            SortOrder = 42,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1266,7 +1331,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Elmina",
                             RadiusKm = 4.0,
                             Region = "Central",
-                            SortOrder = 38,
+                            SortOrder = 43,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1279,7 +1344,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Mankessim",
                             RadiusKm = 4.0,
                             Region = "Central",
-                            SortOrder = 39,
+                            SortOrder = 44,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1292,7 +1357,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Winneba",
                             RadiusKm = 5.0,
                             Region = "Central",
-                            SortOrder = 40,
+                            SortOrder = 45,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1305,7 +1370,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Swedru",
                             RadiusKm = 5.0,
                             Region = "Central",
-                            SortOrder = 41,
+                            SortOrder = 46,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1318,7 +1383,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Koforidua",
                             RadiusKm = 6.0,
                             Region = "Eastern",
-                            SortOrder = 42,
+                            SortOrder = 47,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1331,7 +1396,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Nsawam",
                             RadiusKm = 5.0,
                             Region = "Eastern",
-                            SortOrder = 43,
+                            SortOrder = 48,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1344,7 +1409,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Suhum",
                             RadiusKm = 4.0,
                             Region = "Eastern",
-                            SortOrder = 44,
+                            SortOrder = 49,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1357,7 +1422,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Akosombo",
                             RadiusKm = 5.0,
                             Region = "Eastern",
-                            SortOrder = 45,
+                            SortOrder = 50,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1370,7 +1435,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Nkawkaw",
                             RadiusKm = 5.0,
                             Region = "Eastern",
-                            SortOrder = 46,
+                            SortOrder = 51,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1383,7 +1448,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Tamale",
                             RadiusKm = 7.0,
                             Region = "Northern",
-                            SortOrder = 47,
+                            SortOrder = 52,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1396,7 +1461,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Sagnarigu",
                             RadiusKm = 4.0,
                             Region = "Northern",
-                            SortOrder = 48,
+                            SortOrder = 53,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1409,7 +1474,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Savelugu",
                             RadiusKm = 5.0,
                             Region = "Northern",
-                            SortOrder = 49,
+                            SortOrder = 54,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         },
                         new
@@ -1422,7 +1487,7 @@ namespace Grid.Api.Data.Migrations
                             Name = "Yendi",
                             RadiusKm = 5.0,
                             Region = "Northern",
-                            SortOrder = 50,
+                            SortOrder = 55,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 17, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         });
                 });

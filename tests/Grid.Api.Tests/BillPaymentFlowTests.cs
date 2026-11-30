@@ -511,6 +511,41 @@ public sealed class BillPaymentFlowTests
     }
 
     [Fact]
+    public async Task Airtime_and_data_show_who_the_number_is_registered_to()
+    {
+        await using var rig = await Rig.CreateAsync();
+
+        var airtime = await Json.ExpectSuccessAsync(await rig.LookupAsync(new { productCode = "MtnAirtime", accountNumber = "0244000111" }));
+        Assert.Equal("AMA MENSAH", airtime.GetProperty("customerName").GetString());
+        Assert.True(airtime.GetProperty("nameConfirmed").GetBoolean());
+
+        // Data asks too, and the cached name means no second Hubtel call.
+        var data = await Json.ExpectSuccessAsync(await rig.LookupAsync(new { productCode = "MtnData", accountNumber = "0244000111" }));
+        Assert.Equal("AMA MENSAH", data.GetProperty("customerName").GetString());
+        Assert.Equal(1, rig.Simulator.Snapshot.NameCalls);
+
+        // The order remembers who it was for, without asking Hubtel again.
+        var id = await rig.PlaceIdAsync(new { productCode = "MtnAirtime", accountNumber = "0244000111", amount = Rig.Ghs("5.00") });
+        Assert.Equal(1, rig.Simulator.Snapshot.NameCalls);
+        Assert.Equal("AMA MENSAH", (await rig.OrderRowAsync(id)).CustomerName);
+    }
+
+    [Fact]
+    public async Task An_unknown_name_never_stops_a_top_up_and_your_own_number_is_not_looked_up()
+    {
+        await using var rig = await Rig.CreateAsync();
+
+        var stranger = await Json.ExpectSuccessAsync(await rig.LookupAsync(new { productCode = "TelecelAirtime", accountNumber = "0201112233" }));
+        Assert.Equal("", stranger.GetProperty("customerName").GetString());
+        Assert.False(stranger.GetProperty("nameConfirmed").GetBoolean());
+        await rig.BillSentForAsync(new { productCode = "TelecelAirtime", accountNumber = "0201112233", amount = Rig.Ghs("5.00") });
+
+        var calls = rig.Simulator.Snapshot.NameCalls;
+        await Json.ExpectSuccessAsync(await rig.LookupAsync(new { productCode = "MtnAirtime", accountNumber = "0551234567" }));
+        Assert.Equal(calls, rig.Simulator.Snapshot.NameCalls);
+    }
+
+    [Fact]
     public async Task Airtime_is_capped_at_GHS_100_and_sent_to_the_number()
     {
         await using var rig = await Rig.CreateAsync();

@@ -75,6 +75,21 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
         return InterpretLookup(product, destination, reply.Status, reply.Body);
     }
 
+    /// <summary>
+    /// The name a phone number's SIM is registered to (Hubtel's MSISDN name query), or null when
+    /// Hubtel has none or can't be reached. Only ever a hint shown before paying, never required.
+    /// </summary>
+    public async Task<string?> RegisteredNameAsync(string phone, CancellationToken ct)
+    {
+        var reply = await SendAsync(HttpMethod.Get, Config.CommissionBaseUrl,
+            $"/commissionservices/{Esc(Config.CollectionAccountNumber)}/{Esc(Config.MsisdnServiceId)}?destination={Esc(phone)}", null, ct);
+        if (reply.Status is not { } status) return null;
+        var result = HubtelIdentityLookup.Interpret(status, reply.Body ?? "");
+        if (result.Outcome != Features.Kyc.IdentityLookupOutcome.Found)
+            logger.LogInformation("No registered name for a recipient: {Error}", result.Error);
+        return result.Outcome == Features.Kyc.IdentityLookupOutcome.Found ? result.Name : null;
+    }
+
     /// <summary>Prompts the customer's wallet. Hubtel adds its charge on top of <paramref name="amount"/>.</summary>
     public async Task<HubtelResult> ReceiveMoneyAsync(string reference, string phone, string channel, decimal amount, string description,
         string? customerName, string? email, string callbackUrl, CancellationToken ct)

@@ -169,6 +169,11 @@ GET  /orders?limit=&before=            GET /orders/{id}/receipt
   new order with a new key.
 - **Data bundles** come from the lookup. Send the bundle's `value` as `bundle`, and its exact price
   as `amount`.
+- **Airtime and data recipients.** Their lookup returns `customerName`, the name the number's SIM
+  is registered to (Hubtel's MSISDN name query), with `nameConfirmed: true`; show it so a mistyped
+  number is caught before paying. It is `""` for your own number, or when the network has no name
+  or doesn't answer, and it never blocks the order. Names are cached for 30 minutes.
+  `BillPayments:RecipientNames=false` turns the lookup off.
 - **Hubtel's charge** comes on top of `total`. The order returns the real `charges` and
   `amountCharged` as soon as the prompt is sent.
 

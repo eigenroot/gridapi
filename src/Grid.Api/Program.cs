@@ -112,6 +112,7 @@ services.AddHttpClient<HubtelPayments>()
     .RemoveAllLoggers();
 services.AddSingleton<CallbackUrls>();
 services.AddScoped<OrderTransitions>();
+services.AddMemoryCache();
 services.AddScoped<OrderService>();
 services.AddScoped<HubtelCallbackHandler>();
 services.AddScoped<FinanceService>();

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Grid.Api.Features.Auth;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,7 +17,7 @@ namespace Grid.Api.Features.BillPayments;
 /// The customer side: look a bill up, place an order (which prompts the wallet), and read orders.
 /// </summary>
 public sealed class OrderService(GridDbContext db, CurrentConsumer current, HubtelPayments hubtel, OrderTransitions transitions,
-    CallbackUrls callbacks, IOptions<BillPaymentOptions> options, TimeProvider time, ReviewAccounts reviewAccounts)
+    CallbackUrls callbacks, IOptions<BillPaymentOptions> options, TimeProvider time, ReviewAccounts reviewAccounts, IMemoryCache cache)
 {
     private BillPaymentOptions Config => options.Value;
     private DateTimeOffset Now => time.GetUtcNow();
@@ -167,13 +168,15 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
         switch (product.Lookup)
         {
             case ProductLookup.None:
-                return new(phone, phone, null, null, "", phone, null, []);
+                return new(phone, phone, null, null, await RecipientNameAsync(phone, consumer, ct), phone, null, []);
 
             case ProductLookup.Bundles:
             {
+                // The name and the bundle list come from separate Hubtel calls; ask for both at once.
+                var name = RecipientNameAsync(phone, consumer, ct);
                 var bundles = (await hubtel.LookupAsync(product, phone, null, ct)).Bundles ?? [];
                 if (bundles.Count == 0) throw Errors.NotFound("bills.no_bundles", "No bundles are available for this number right now.");
-                return new(phone, phone, null, null, "", phone, null, bundles);
+                return new(phone, phone, null, null, await name, phone, null, bundles);
             }
 
             case ProductLookup.PhoneMeters:
@@ -212,6 +215,22 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
     }
 
     // ---- Helpers ----
+
+    /// <summary>
+    /// The name the airtime or data recipient's SIM is registered to, so the customer can catch a
+    /// mistyped number before paying; "" when unknown. Never for the customer's own number, which
+    /// they know. Cached, so the lookup, the order and a retry make one Hubtel call between them.
+    /// </summary>
+    private async Task<string> RecipientNameAsync(string phone, Consumer consumer, CancellationToken ct)
+    {
+        if (!Config.RecipientNames || phone == consumer.PhoneNumber) return "";
+        var key = "recipient-name:" + phone;
+        if (cache.TryGetValue(key, out string? known)) return known ?? "";
+        var name = await hubtel.RegisteredNameAsync(phone, ct) ?? "";
+        // Misses are kept briefly too, so a number with no name doesn't cost a call each time.
+        cache.Set(key, name, name.Length > 0 ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(5));
+        return name;
+    }
 
     private async Task RequireOwnedAsync(Guid consumerId, BillProduct product, Beneficiary found, Guid? savedAccountId, Guid? propertyId, CancellationToken ct)
     {

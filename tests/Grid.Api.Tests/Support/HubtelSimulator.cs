@@ -65,6 +65,15 @@ public sealed class HubtelSimulator : IAsyncDisposable
     /// <summary>The meters an ECG phone lookup returns: (display name, meter, outstanding).</summary>
     public void SetMeters(params (string Name, string Meter, decimal Amount)[] meters) => _state.Meters = meters;
 
+    /// <summary>The MSISDN name query's answers, by 233… number; anything else is "not registered".</summary>
+    public void SetRegisteredName(string phone, string? name)
+    {
+        if (name is null) _state.RegisteredNames.TryRemove(phone, out _);
+        else _state.RegisteredNames[phone] = name;
+    }
+
+    public const string MsisdnService = "3e0841e70afc42fb97d13d19abd36384";
+
     /// <summary>Receive money / commission: Paid | Unpaid | Refunded. Transfers: success | failed.</summary>
     public void SetStatus(string reference, string status, decimal? amount = null)
     {
@@ -83,7 +92,7 @@ public sealed class HubtelSimulator : IAsyncDisposable
     }
 
     public sealed record Sim(int CollectionCalls, int PurchaseCalls, int StatusCalls, int RefundCalls, int TransferCalls, int LookupCalls,
-        IReadOnlyList<SimTransaction> Transactions, IReadOnlyList<(string OrderId, string CallbackUrl)> Refunds)
+        IReadOnlyList<SimTransaction> Transactions, IReadOnlyList<(string OrderId, string CallbackUrl)> Refunds, int NameCalls)
     {
         public SimTransaction Collection => Transactions.Single(x => x.Kind == "collection");
         public SimTransaction Purchase => Transactions.Single(x => x.Kind == "purchase");
@@ -109,10 +118,11 @@ public sealed class HubtelSimulator : IAsyncDisposable
         public string CollectionMode = "accept", PurchaseMode = "accept", RefundMode = "accept";
         public decimal CollectionBalance = 5000m, FloatBalance = 10000m;
         public (string Name, string Meter, decimal Amount)[] Meters = [("TEST CUSTOMER", "P191177631", -1.1432m)];
-        private int _collections, _purchases, _status, _refunds, _transfers, _lookups;
+        public readonly ConcurrentDictionary<string, string> RegisteredNames = new() { ["233244000111"] = "AMA MENSAH" };
+        private int _collections, _purchases, _status, _refunds, _transfers, _lookups, _names;
 
         public Sim Snapshot() => new(_collections, _purchases, _status, _refunds, _transfers, _lookups,
-            Transactions.Values.ToList(), RefundRequests.ToList());
+            Transactions.Values.ToList(), RefundRequests.ToList(), _names);
 
         public async Task HandleAsync(HttpContext ctx)
         {
@@ -143,6 +153,17 @@ public sealed class HubtelSimulator : IAsyncDisposable
                     await Reply(new { Message = "Transaction pending. Expect callback request for final state", ResponseCode = "0001",
                         Data = new { item.TransactionId, Description = Text("Description"), ClientReference = item.Reference, Amount = amount,
                             Charges = charges, AmountAfterCharges = amount, AmountCharged = amount + charges, DeliveryFee = 0.0 } });
+                    return;
+                }
+                case ["commissionservices", Collection, MsisdnService] when HttpMethods.IsGet(ctx.Request.Method):
+                {
+                    Interlocked.Increment(ref _names);
+                    var destination = query["destination"].ToString();
+                    if (RegisteredNames.TryGetValue(destination, out var name))
+                        await Reply(new { ResponseCode = "0000", Message = "Customer Details", Label = "Customer Details",
+                            Data = new[] { new { Display = "name", Value = name, Amount = 0.0 } } });
+                    else
+                        await Reply(new { ResponseCode = "3000", Message = "Number not registered" }, 404);
                     return;
                 }
                 case ["commissionservices", Disbursement, var service] when HttpMethods.IsGet(ctx.Request.Method):

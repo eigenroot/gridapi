@@ -23,6 +23,11 @@ public sealed class BillPaymentOptions
     public decimal ChargePercent { get; set; }
     public decimal MinAmount { get; set; } = 1m;
     public decimal MaxAmount { get; set; } = 1000m;
+    /// <summary>
+    /// Show the SIM-registered name of the number airtime or data is bought for, so a mistyped
+    /// number is caught before paying. Turn off if Hubtel starts charging for the lookup.
+    /// </summary>
+    public bool RecipientNames { get; set; } = true;
     /// <summary>Product codes to pause, e.g. while rolling out one at a time.</summary>
     public List<string> DisabledProducts { get; set; } = [];
 
@@ -96,6 +101,11 @@ public sealed class HubtelPaymentOptions
     public string StatusBaseUrl { get; set; } = "https://api-txnstatus.hubtel.com";
     public string RefundBaseUrl { get; set; } = "https://refund-api.hubtel.com";
     public string TransferBaseUrl { get; set; } = "https://trnf.hubtel.com";
+    /// <summary>
+    /// Hubtel's MSISDN name query, used for recipient names. Called with the collection account,
+    /// per developers.hubtel.com/docs/api/v1/verification/look-up-msisdn-name.
+    /// </summary>
+    public string MsisdnServiceId { get; set; } = "3e0841e70afc42fb97d13d19abd36384";
     /// <summary>Overrides of <see cref="BillProduct.ServiceId"/>, by product code.</summary>
     public Dictionary<string, string> ServiceIds { get; set; } = new();
 

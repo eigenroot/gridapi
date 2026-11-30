@@ -206,6 +206,11 @@ public static partial class CatalogueSeed
             ("Dome", 5.6500, -0.2360, 3), ("Ashaley Botwe", 5.6850, -0.1370, 3), ("Teshie", 5.5830, -0.1050, 3),
             ("Nungua", 5.6010, -0.0770, 3), ("Kasoa", 5.5340, -0.4170, 5), ("Weija", 5.5560, -0.3340, 4),
             ("Oyarifa", 5.7400, -0.1750, 3.5), ("Pokuase", 5.6960, -0.2830, 4),
+            // Launch areas: Kwabenya and its neighbour, and central Accra by the
+            // neighbourhood names people use.
+            ("Kwabenya", 5.6817, -0.2394, 3), ("Haatso", 5.6650, -0.2050, 2.5),
+            ("Adabraka", 5.5620, -0.2090, 1.5), ("Asylum Down", 5.5700, -0.2000, 1.2),
+            ("Kokomlemle", 5.5770, -0.2120, 1.2),
         ]),
         ("Ashanti",
         [

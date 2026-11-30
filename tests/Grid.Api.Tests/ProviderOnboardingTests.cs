@@ -32,7 +32,7 @@ public class ProviderOnboardingTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal("PerUnit", parents[0].GetProperty("defaultPricingMode").GetString());
 
         var areas = await Onboarding.CatalogueAsync(anonymous, "service-areas");
-        Assert.Equal(50, areas.GetArrayLength());
+        Assert.Equal(55, areas.GetArrayLength());
         Assert.Contains(areas.EnumerateArray(), a =>
             a.GetProperty("name").GetString() == "East Legon" && a.GetProperty("region").GetString() == "Greater Accra");
     }

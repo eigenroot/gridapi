@@ -1,7 +1,7 @@
 namespace Grid.Api.Common;
 
 /// <summary>Which GRID app made the request, from the <c>X-Grid-App</c> header.</summary>
-public enum AppKind { Unknown, Consumer, Pro }
+public enum AppKind { Unknown, Consumer, Pro, Ops }
 
 public static class AppKindHeader
 {
@@ -12,6 +12,7 @@ public static class AppKindHeader
         {
             "consumer" or "home" => AppKind.Consumer,
             "pro" => AppKind.Pro,
+            "ops" => AppKind.Ops,
             _ => AppKind.Unknown,
         };
 }

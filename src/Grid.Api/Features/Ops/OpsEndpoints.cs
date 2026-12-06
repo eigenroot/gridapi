@@ -43,7 +43,40 @@ public sealed record ReviewNoteRequest(string? Note);
 
 public sealed record OpsRequestRow(
     Guid Id, string Reference, string Title, string Area, DateTimeOffset ScheduledAt, ServiceRequestStatus Status,
-    int DispatchRound, int OffersSent, string CustomerName, string CustomerPhone);
+    int DispatchRound, int OffersSent, string CustomerName, string CustomerPhone, Guid? JobId);
+
+/// <summary>Who is signed in to the Ops console, and what they may open.</summary>
+public sealed record OpsMeResponse(string PhoneNumber, string FullName, bool IsOperator, bool IsFinance);
+
+public sealed record OpsOfferRow(
+    string ProviderName, OfferStatus Status, int Round, decimal? DistanceKm, DateTimeOffset CreatedAt,
+    DateTimeOffset? RespondedAt, string? DeclineReason);
+
+/// <summary>
+/// A booking as Ops sees it: the customer's view plus who booked, the live job and the offers
+/// sent, and which of the Ops actions apply right now.
+/// </summary>
+public sealed record OpsRequestDetail(
+    ServiceRequestResponse Request,
+    string CustomerName,
+    string CustomerPhone,
+    Guid? JobId,
+    JobStage? JobStage,
+    int DispatchRound,
+    List<OpsOfferRow> Offers,
+    bool CanRedispatch,
+    bool CanCancel,
+    bool CanRefund,
+    bool CanConfirm);
+
+/// <summary>A provider with earnings available to pay out, and where to send them.</summary>
+public sealed record OpsOwedRow(
+    Guid ProviderAccountId, string DisplayName, string PhoneNumber, decimal Amount, int Jobs,
+    string? PayoutMethod, DateTimeOffset? LastPaidAt, decimal? LastAmount);
+
+/// <summary>A support ticket with who filed it, from which app, and the job it is about.</summary>
+public sealed record OpsTicketRow(
+    TicketResponse Ticket, string FiledByName, string FiledByPhone, AppKind App, string? JobCode);
 
 public sealed record RecordPayoutRequest(Guid? ProviderAccountId, string? ExternalReference);
 
@@ -69,6 +102,10 @@ public static class OpsEndpoints
     public static void MapOpsEndpoints(this IEndpointRouteBuilder api)
     {
         var ops = api.MapGroup("/ops").WithTags("Ops").RequireAuthorization();
+        // ID photos and customer details must not sit in a browser or proxy cache.
+        ops.AddEndpointFilter(NoStore.Filter);
+
+        ops.MapGet("/me", Me);
 
         ops.MapGet("/provider-applications", ListApplications);
         ops.MapGet("/provider-applications/{id:guid}", GetApplication);
@@ -81,11 +118,13 @@ public static class OpsEndpoints
         ops.MapGet("/media/{storageKey}", DownloadMedia);
 
         ops.MapGet("/service-requests", ListRequests);
+        ops.MapGet("/service-requests/{id:guid}", GetRequest);
         ops.MapPost("/service-requests/{id:guid}/redispatch", Redispatch);
         ops.MapPost("/service-requests/{id:guid}/cancel", CancelRequest);
         ops.MapPost("/service-requests/{id:guid}/refund", RefundRequest);
         ops.MapPost("/jobs/{id:guid}/confirm-completion", ConfirmJob);
 
+        ops.MapGet("/payouts/owed", OwedPayouts);
         ops.MapPost("/provider-payouts", RecordPayout);
 
         ops.MapGet("/provider-leads", ListLeads);
@@ -93,6 +132,22 @@ public static class OpsEndpoints
 
         ops.MapGet("/support-tickets", ListTickets);
         ops.MapPost("/support-tickets/{id:guid}/resolve", ResolveTicket);
+    }
+
+    // ── Who is signed in ───────────────────────────────────────────────────
+
+    /// <summary>
+    /// What the signed-in person may do in the Ops console. The one Ops route that answers anyone
+    /// signed in, so the console can turn away numbers that aren't operators.
+    /// </summary>
+    private static async Task<EnvelopeResult<OpsMeResponse>> Me(
+        CurrentConsumer current, IOptions<OpsOptions> ops, IOptions<BillPayments.BillPaymentOptions> payments, CancellationToken ct)
+    {
+        var consumer = await current.LoadAsync(ct);
+        static bool Listed(IEnumerable<string> phones, string phone) =>
+            phones.Any(p => PhoneNumbers.TryNormalize(p, out var n) && n == phone);
+        return Envelope.Ok(new OpsMeResponse(consumer.PhoneNumber, consumer.FullName,
+            Listed(ops.Value.Operators, consumer.PhoneNumber), Listed(payments.Value.FinanceOperators, consumer.PhoneNumber)));
     }
 
     // ── Applications ───────────────────────────────────────────────────────
@@ -241,8 +296,40 @@ public static class OpsEndpoints
             orderby request.ScheduledAt
             select new OpsRequestRow(request.Id, "GR-" + request.Number, request.Title, request.Area, request.ScheduledAt,
                 request.Status, request.DispatchRound, db.JobOffers.Count(o => o.ServiceRequestId == request.Id),
-                request.CustomerName, customer.PhoneNumber)).Take(200).ToListAsync(ct);
+                request.CustomerName, customer.PhoneNumber,
+                db.Jobs.Where(j => j.ServiceRequestId == request.Id && j.Stage != JobStage.Cancelled)
+                    .Select(j => (Guid?)j.Id).FirstOrDefault())).Take(200).ToListAsync(ct);
         return Envelope.Ok(rows);
+    }
+
+    private static async Task<EnvelopeResult<OpsRequestDetail>> GetRequest(
+        Guid id, OpsAccess ops, GridDbContext db, CancellationToken ct)
+    {
+        await ops.RequireAsync(ct);
+        var request = await db.ServiceRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct)
+                      ?? throw Errors.NotFound("services.request_not_found", "That booking was not found.");
+        var customerPhone = await db.Consumers.Where(c => c.Id == request.CustomerConsumerId)
+            .Select(c => c.PhoneNumber).SingleAsync(ct);
+        var job = await db.Jobs.AsNoTracking()
+            .Where(j => j.ServiceRequestId == id && j.Stage != JobStage.Cancelled).SingleOrDefaultAsync(ct);
+        var offers = await (
+            from offer in db.JobOffers
+            join account in db.ProviderAccounts on offer.ProviderAccountId equals account.Id
+            where offer.ServiceRequestId == id
+            orderby offer.Round, offer.CreatedAt
+            select new OpsOfferRow(account.DisplayName, offer.Status, offer.Round, offer.DistanceKm, offer.CreatedAt,
+                offer.RespondedAt, offer.DeclineReason)).ToListAsync(ct);
+        var refundable = await db.ServicePayments.AnyAsync(
+            p => p.ServiceRequestId == id && p.State == BillPayments.TxnState.Succeeded && p.RefundState == null, ct);
+        var response = await ServiceRequestEndpoints.ResponseAsync(db, id, ct);
+
+        return Envelope.Ok(new OpsRequestDetail(
+            response, request.CustomerName, customerPhone, job?.Id, job?.Stage, request.DispatchRound, offers,
+            CanRedispatch: request.Status == ServiceRequestStatus.Searching,
+            CanCancel: request.Status is ServiceRequestStatus.AwaitingPayment or ServiceRequestStatus.PaymentFailed
+                or ServiceRequestStatus.Searching or ServiceRequestStatus.Assigned or ServiceRequestStatus.Unfilled,
+            CanRefund: refundable,
+            CanConfirm: job?.Stage == JobStage.AwaitingConfirmation));
     }
 
     /// <summary>
@@ -302,6 +389,39 @@ public static class OpsEndpoints
     }
 
     // ── Payouts ────────────────────────────────────────────────────────────
+
+    /// <summary>Providers with earnings available to pay out, most owed first.</summary>
+    private static async Task<EnvelopeResult<List<OpsOwedRow>>> OwedPayouts(
+        OpsAccess ops, GridDbContext db, CancellationToken ct)
+    {
+        await ops.RequireAsync(ct);
+        var owed = await db.ProviderEarnings.Where(e => e.Status == EarningStatus.Available)
+            .GroupBy(e => e.ProviderAccountId)
+            .Select(g => new { AccountId = g.Key, Amount = g.Sum(e => e.Net), Jobs = g.Count() })
+            .ToListAsync(ct);
+        var ids = owed.Select(o => o.AccountId).ToList();
+        var accounts = await (
+            from account in db.ProviderAccounts
+            join owner in db.Consumers on account.OwnerConsumerId equals owner.Id
+            where ids.Contains(account.Id)
+            select new { account.Id, account.DisplayName, owner.PhoneNumber }).ToDictionaryAsync(a => a.Id, ct);
+        var methods = await db.PayoutMethods.Where(m => ids.Contains(m.ProviderAccountId) && m.IsDefault && m.ArchivedAt == null)
+            .Select(m => new { m.ProviderAccountId, Label = m.ProviderName + " " + m.MaskedAccountNumber })
+            .ToDictionaryAsync(m => m.ProviderAccountId, m => m.Label, ct);
+        var lastPayouts = (await db.ProviderPayouts.Where(p => ids.Contains(p.ProviderAccountId) && p.Status == PayoutStatus.Paid)
+                .Select(p => new { p.ProviderAccountId, p.PaidAt, p.Amount }).ToListAsync(ct))
+            .GroupBy(p => p.ProviderAccountId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.PaidAt).First());
+
+        var rows = owed.Select(o =>
+        {
+            var account = accounts[o.AccountId];
+            var last = lastPayouts.GetValueOrDefault(o.AccountId);
+            return new OpsOwedRow(o.AccountId, account.DisplayName, account.PhoneNumber, o.Amount, o.Jobs,
+                methods.GetValueOrDefault(o.AccountId), last?.PaidAt, last?.Amount);
+        }).OrderByDescending(r => r.Amount).ToList();
+        return Envelope.Ok(rows);
+    }
 
     /// <summary>
     /// Records that GRID has paid a provider everything they had available, to their default
@@ -415,13 +535,28 @@ public static class OpsEndpoints
 
     // ── Support ────────────────────────────────────────────────────────────
 
-    private static async Task<EnvelopeResult<List<TicketResponse>>> ListTickets(
+    private static async Task<EnvelopeResult<List<OpsTicketRow>>> ListTickets(
         TicketStatus? status, OpsAccess ops, GridDbContext db, CancellationToken ct)
     {
         await ops.RequireAsync(ct);
         var wanted = status ?? TicketStatus.Open;
-        var rows = await db.SupportTickets.Where(t => t.Status == wanted).OrderBy(t => t.CreatedAt).Take(200).ToListAsync(ct);
-        return Envelope.Ok(rows.Select(TicketResponse.From).ToList());
+        var rows = await (
+            from ticket in db.SupportTickets
+            join consumer in db.Consumers on ticket.ConsumerId equals consumer.Id
+            where ticket.Status == wanted
+            orderby ticket.CreatedAt
+            select new
+            {
+                Ticket = ticket,
+                consumer.FirstName,
+                consumer.LastName,
+                consumer.PhoneNumber,
+                JobNumber = db.Jobs.Where(j => j.Id == ticket.JobId).Select(j => (int?)j.Number).FirstOrDefault(),
+            }).Take(200).ToListAsync(ct);
+        return Envelope.Ok(rows.Select(r => new OpsTicketRow(
+            TicketResponse.From(r.Ticket),
+            string.Join(' ', new[] { r.FirstName, r.LastName }.Where(n => !string.IsNullOrWhiteSpace(n))),
+            r.PhoneNumber, r.Ticket.App, r.JobNumber is { } n ? $"GJ-{n}" : null)).ToList());
     }
 
     private static async Task<EnvelopeResult<TicketResponse>> ResolveTicket(

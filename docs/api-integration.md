@@ -102,6 +102,22 @@ with the stores, so these accounts are read-only where money or real people are 
 - The API refuses to start if a review number is malformed, its code isn't `Otp:Length` digits,
   or it is also in `Ops:Operators`.
 
+## Feature switches (GRID Home)
+
+`GET /app-config` needs no sign-in and is never cached (`Cache-Control: no-store`). The app reads it at launch and whenever it returns to the foreground, so a feature opens or closes without a store release:
+
+```json
+{ "homeServices": { "enabled": false, "message": null },
+  "billPayments": { "enabled": true,  "message": null } }
+```
+
+| Field | Follows | When off |
+|---|---|---|
+| `homeServices.enabled` | `Marketplace:Enabled` | The app shows home services as coming soon; `POST /service-requests` answers 503 `services.disabled`. GRID Pro onboarding and going online are unaffected. |
+| `billPayments.enabled` | `Payments:Enabled` | No bill products are offered and orders are refused. |
+
+`message` is optional wording from `App:HomeServicesMessage` / `App:BillPaymentsMessage`, shown instead of the app's own line (for example "Booking opens in January"). Change a switch in `/opt/grid/.env` and restart the API; apps pick it up on their next launch or resume.
+
 ## Consumer profile, homes and saved accounts
 
 ```

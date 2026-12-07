@@ -36,8 +36,8 @@ HTTP status still reflects the class: `400/401/403/404/409/422/500`.
 
 Other conventions: enums are **PascalCase strings** (`"Individual"`, `"InspectionThenQuote"`) —
 except **job stage codes, which are camelCase** (`"onTheWay"`, `"workInProgress"`). Money is
-decimal GHS. Timestamps are UTC ISO-8601. List endpoints return bare arrays inside `data`; only
-the two Ops list endpoints paginate.
+decimal GHS. Timestamps are UTC ISO-8601. List endpoints return bare arrays inside `data`. Ops lists
+don't paginate: each returns at most 200 rows (leads 500), which is plenty at GRID's size.
 
 ## Authentication
 
@@ -63,7 +63,8 @@ GET  /auth/me             → user
 `PUT /consumers/me { firstName, lastName?, email? }`. GRID Pro may instead pass `fullName` to
 `otp/verify`; for a new person it is split into first and last name and completes the profile.
 
-**Identify the app** with an `X-Grid-App: consumer` or `X-Grid-App: pro` header on every request.
+**Identify the app** with an `X-Grid-App: consumer` or `X-Grid-App: pro` header on every request
+(`X-Grid-App: ops` for the Ops console).
 It records which app a person first and last signed in from.
 
 Send `Authorization: Bearer <accessToken>`. Access tokens last 30 minutes. A missing, invalid or
@@ -353,6 +354,30 @@ account; `applicationStep` is where they are) → `Submitted` (submitted or unde
 more information counts as `Onboarding`. Leads without a source show and filter as `direct`.
 `byStage` and `bySource` count every lead; the filters only narrow `leads` (newest first, 500 at
 most).
+
+## The Ops console
+
+GRID's internal console (`grid-ops`) calls these from its own server; the browser never holds a
+token. Every `/ops` response is `Cache-Control: no-store`.
+
+```
+GET  /ops/me
+     → { phoneNumber, fullName, isOperator, isFinance }      any signed-in user; the console signs
+                                                             out anyone with isOperator false
+GET  /ops/service-requests/{id}
+     → { request: <ServiceRequestResponse>, customerName, customerPhone, jobId, jobStage,
+         dispatchRound, offers: [ { providerName, status, round, distanceKm, createdAt,
+         respondedAt, declineReason } ], canRedispatch, canCancel, canRefund, canConfirm }
+GET  /ops/payouts/owed
+     → [ { providerAccountId, displayName, phoneNumber, amount, jobs, payoutMethod,
+           lastPaidAt, lastAmount } ]                        most owed first; pay with POST /ops/provider-payouts
+GET  /ops/support-tickets[?status=]
+     → [ { ticket: <TicketResponse>, filedByName, filedByPhone, app, jobCode } ]
+```
+
+`GET /ops/service-requests` rows also carry `jobId`, so a finished job can be confirmed from the
+list (`POST /ops/jobs/{jobId}/confirm-completion`). The `can…` flags say which actions the booking
+accepts right now. `isFinance` reflects `Payments:FinanceOperators`, which `/ops/finance/*` checks.
 
 ## Error codes worth handling
 

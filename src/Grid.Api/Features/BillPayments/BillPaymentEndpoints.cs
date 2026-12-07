@@ -10,7 +10,7 @@ public static class BillPaymentEndpoints
     public static void MapBillPaymentEndpoints(this IEndpointRouteBuilder api)
     {
         var customer = api.MapGroup("").WithTags("Bill payments").RequireAuthorization();
-        customer.AddEndpointFilter(NoStore);
+        customer.AddEndpointFilter(Common.NoStore.Filter);
 
         customer.MapGet("/bill-products", (OrderService orders) => Envelope.Ok(orders.Products()));
         customer.MapGet("/payment-channels", async (OrderService orders, CancellationToken ct) => Envelope.Ok(await orders.ChannelsAsync(ct)));
@@ -38,7 +38,7 @@ public static class BillPaymentEndpoints
         }
 
         var finance = api.MapGroup("/ops/finance").WithTags("Finance").RequireAuthorization();
-        finance.AddEndpointFilter(NoStore);
+        finance.AddEndpointFilter(Common.NoStore.Filter);
         finance.MapGet("/summary", async (FinanceService f, CancellationToken ct) => Envelope.Ok(await f.SummaryAsync(ct)));
         finance.MapGet("/float", async (FinanceService f, CancellationToken ct) => Envelope.Ok(await f.FloatAsync(ct)));
         finance.MapGet("/orders", async (FinanceService f, CancellationToken ct, OrderStatus? status = null, bool? needsReview = null, int limit = 50) =>
@@ -53,9 +53,4 @@ public static class BillPaymentEndpoints
             Envelope.Ok(await f.CompleteRefundAsync(id, body, ct)));
     }
 
-    private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        context.HttpContext.Response.Headers.CacheControl = "no-store";
-        return await next(context);
-    }
 }

@@ -144,7 +144,7 @@ Secrets belong only in `/opt/grid/.env`. See `deploy/.env.example`.
 | `Hubtel:CollectionAccountNumber`, `DisbursementAccountNumber` | | Both merchant accounts |
 | `Hubtel:CallbackSecret` | | At least 32 characters |
 | `Hubtel:CallbackIps`, `EnforceCallbackIp` | `18.202.122.131`, `false` | |
-| `Hubtel:FallbackReceiptEmail` | | Ghana Water needs an email |
+| `Hubtel:FallbackReceiptEmail` | `receipts@eigenroot.com` | Ghana Water needs an email; used when the customer has none |
 | `Hubtel:TimeoutSeconds` | `20` | |
 | `Hubtel:*BaseUrl`, `ServiceIds` | Hubtel's | |
 

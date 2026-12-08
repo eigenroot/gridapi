@@ -72,8 +72,23 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
         var query = $"?destination={Esc(destination)}" + (mobile is null ? "" : $"&mobile={Esc(mobile)}");
         var reply = await SendAsync(HttpMethod.Get, Config.CommissionBaseUrl,
             $"/commissionservices/{Esc(Config.DisbursementAccountNumber)}/{Esc(Config.ServiceId(product))}{query}", null, ct);
-        return InterpretLookup(product, destination, reply.Status, reply.Body);
+        try
+        {
+            return InterpretLookup(product, destination, reply.Status, reply.Body);
+        }
+        catch (ApiException) when (reply.Status is { } status)
+        {
+            // The customer only sees "not found" or "unavailable"; keep Hubtel's own reason for us.
+            var root = Parse(reply.Body);
+            var message = Text(root, "Message") ?? Text(root, "Label") ?? Snippet(reply.Body);
+            logger.LogWarning("Hubtel lookup failed for {Product} (…{AccountEnd}): HTTP {Status}, code {ResponseCode}, {HubtelMessage}",
+                product.Code, destination[^Math.Min(4, destination.Length)..], (int)status, Text(root, "ResponseCode"), message);
+            throw;
+        }
     }
+
+    private static string Snippet(string? body) =>
+        string.IsNullOrWhiteSpace(body) ? "(empty body)" : body.Trim() is var b && b.Length > 200 ? b[..200] + "…" : b;
 
     /// <summary>
     /// The name a phone number's SIM is registered to (Hubtel's MSISDN name query), or null when

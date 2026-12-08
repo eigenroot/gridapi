@@ -93,7 +93,7 @@ public sealed class HubtelPaymentOptions
     /// <summary>Reject callbacks from other addresses instead of only logging them.</summary>
     public bool EnforceCallbackIp { get; set; }
     /// <summary>Ghana Water requires an email; this is used when the customer has none.</summary>
-    public string FallbackReceiptEmail { get; set; } = "";
+    public string FallbackReceiptEmail { get; set; } = "receipts@eigenroot.com";
     public int TimeoutSeconds { get; set; } = 20;
 
     public string ReceiveMoneyBaseUrl { get; set; } = "https://rmp.hubtel.com";

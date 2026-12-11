@@ -28,11 +28,20 @@ public sealed class BillPaymentOptions
     /// number is caught before paying. Turn off if Hubtel starts charging for the lookup.
     /// </summary>
     public bool RecipientNames { get; set; } = true;
+    /// <summary>
+    /// Text the payer when an order is fulfilled, and the recipient of airtime or data bought for
+    /// another number.
+    /// </summary>
+    public bool FulfilmentSms { get; set; } = true;
     /// <summary>Product codes to pause, e.g. while rolling out one at a time.</summary>
     public List<string> DisabledProducts { get; set; } = [];
 
-    /// <summary>Hubtel asks for a status check only once a callback is this overdue.</summary>
-    public int StatusCheckDelaySeconds { get; set; } = 300;
+    /// <summary>
+    /// When the first status check follows a payment prompt or a bill. Hubtel's callback normally
+    /// settles things before then; the check covers a callback that is late, lost or refused.
+    /// Hubtel only requires one after five minutes, but airtime and data land in seconds.
+    /// </summary>
+    public int StatusCheckDelaySeconds { get; set; } = 30;
     /// <summary>A payment still "Unpaid" this long after the prompt is treated as declined.</summary>
     public int PaymentUnpaidFailMinutes { get; set; } = 15;
     /// <summary>A bill payment still "Unpaid" this long after sending is treated as failed, which refunds the customer.</summary>

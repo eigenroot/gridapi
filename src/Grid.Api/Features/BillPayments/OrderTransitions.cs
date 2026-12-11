@@ -12,7 +12,11 @@ namespace Grid.Api.Features.BillPayments;
 /// </summary>
 public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptions> options, TimeProvider time, ILogger<OrderTransitions> logger)
 {
-    private static readonly int[] BackoffSeconds = [30, 120, 300, 900, 1800, 3600];
+    /// <summary>
+    /// Waits between status checks, by how many checks came before. Airtime and data land in seconds,
+    /// so the first few come quickly in case Hubtel's callback is late or lost.
+    /// </summary>
+    private static readonly int[] BackoffSeconds = [30, 30, 60, 120, 300, 900, 1800, 3600];
 
     private BillPaymentOptions Config => options.Value;
     private DateTimeOffset Now => time.GetUtcNow();
@@ -146,15 +150,17 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
 
         switch (result.Outcome)
         {
-            case HubtelOutcome.Succeeded when result.Amount is { } amount && amount != bill.Amount:
-                Review(order, "bill_amount_mismatch");
-                return;
-
             case HubtelOutcome.Succeeded when bill.State == TxnState.Succeeded:
                 if (result.TransactionId is { } id && bill.HubtelTransactionId is { } known && id != known) Review(order, "bill_evidence_conflict");
                 return;
 
             case HubtelOutcome.Succeeded:
+                // Delivered either way; finance looks into a different amount, but the customer isn't left waiting.
+                if (result.Amount is { } reported && reported != bill.Amount)
+                {
+                    Event(order.Id, "BillAmountReported", $"{Money(reported)} for {Money(bill.Amount)}");
+                    Review(order, "bill_amount_mismatch");
+                }
                 var previous = bill.State;
                 bill.State = TxnState.Succeeded;
                 bill.DeliveredAt = Now;
@@ -166,12 +172,12 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
                 Event(order.Id, "BillDelivered", bill.ExternalReference ?? "");
 
                 var refund = await RefundForAsync(order.Id, ct);
-                if (refund is null) order.Status = OrderStatus.Completed;
+                if (refund is null) Complete(order);
                 else if (refund.State == TxnState.Created)
                 {
                     // Hubtel contradicted its earlier failure before the money went back: keep the bill, stop the refund.
                     refund.State = TxnState.Failed; refund.ErrorCode = "refund.bill_delivered"; refund.NextCheckAt = null;
-                    order.Status = OrderStatus.Completed;
+                    Complete(order);
                     Review(order, "bill_delivered_after_failure");
                 }
                 else Review(order, previous == TxnState.Failed ? "bill_delivered_and_refunded" : "bill_delivered_during_refund");
@@ -188,6 +194,13 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
                 Recheck(order, bill, bill.SubmittedAt ?? bill.CreatedAt);
                 return;
         }
+    }
+
+    /// <summary>The bill went through. The worker picks the order up straight away to text the customer.</summary>
+    private void Complete(Order order)
+    {
+        order.Status = OrderStatus.Completed;
+        order.NextCheckAt = Now;
     }
 
     /// <summary>

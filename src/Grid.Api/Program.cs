@@ -118,6 +118,7 @@ services.AddMemoryCache();
 services.AddScoped<OrderService>();
 services.AddScoped<HubtelCallbackHandler>();
 services.AddScoped<FinanceService>();
+services.AddScoped<FulfilmentTexts>();
 services.AddScoped<BillPaymentProcessor>();
 services.AddHostedService<BillPaymentWorker>();
 

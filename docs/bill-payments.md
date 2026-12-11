@@ -83,11 +83,17 @@ confirms the bundle and its price are still on offer.
   - The signature is `HMAC-SHA256(CallbackSecret, "{kind}:{id}")`, and the body's reference must
     match the row.
   - A callback is applied straight away under the order's row lock. Repeats are harmless.
+  - The body is read as JSON whatever its `Content-Type` says, even when it has none. Until
+    December 2026 the route only matched `application/json` and answered 404 to anything else.
+  - A refused callback (bad signature, unreadable body, unknown row, mismatched reference) is
+    logged as a warning: `Hubtel {kind} callback for {id} refused: {code}`.
   - The source address is checked against `18.202.122.131`. Mismatches are logged, and refused once
     `EnforceCallbackIp=true`.
   - Request-URL logging stays at Warning, so signatures never reach the logs.
-- **Status checks** start `StatusCheckDelaySeconds` (300) after a call, as Hubtel asks, then back
-  off from 30s to hourly.
+- **Status checks** start `StatusCheckDelaySeconds` (30) after a call, then come 30s, 60s, 2, 5,
+  15 and 30 minutes apart, then hourly. They settle an order whose callback is late, lost or
+  refused. Hubtel only requires one after five minutes, but airtime and data land in seconds, and
+  the app stops waiting on its pending screen after three minutes.
   - A payment still `Unpaid` after 15 minutes counts as declined.
   - A bill still `Unpaid` after 60 minutes counts as failed.
 - **Safe bill retries.** A bill Hubtel rejected before processing is retried every 2 minutes, up to
@@ -95,6 +101,8 @@ confirms the bundle and its price are still on offer.
   away), `4101`/`4103` (credentials) and a bare 403. Anything else that fails refunds the customer.
 - **Payments that don't match.**
   - A payment confirmed for a different amount is refunded, and the order is flagged.
+  - A bill Hubtel reports as delivered for a different amount still completes the order, which is
+    flagged (`bill_amount_mismatch`, with a `BillAmountReported` event) for finance.
   - A payment approved after the order was declined is refunded (`LatePayment`).
 - **No refund while the bill might still succeed.** A refund is sent only when:
   - Hubtel knows the order,
@@ -103,6 +111,22 @@ confirms the bundle and its price are still on offer.
 
   Otherwise the refund waits for finance (`state = Failed` with an `error_code`). If Hubtel delivers
   the bill after all before the refund goes out, the refund is cancelled and the order is flagged.
+
+## Texts when an order is fulfilled
+
+When a bill is delivered the order is completed and scheduled straight away, and the worker's next
+pass (within `PollSeconds`) sends, once:
+
+- **The payer:** `GRID: GHS 5.00 of MTN airtime sent to 0244000111. Ref GRID-….` For their own
+  number: `… is now on your number.` For a bill: `GRID: Your GHS 100.00 ECG prepaid payment for
+  P191177631 is complete. Ref GRID-….`
+- **The recipient**, for airtime or data bought for someone else's number:
+  `Ama (0551234567) sent you GHS 5.00 of MTN airtime with GRID.` The name is the payer's first
+  name, dropped if it isn't plain Latin letters, so every text stays a single 160-character SMS.
+
+They go through the same SMS router as sign-in codes. A `FulfilmentSmsSent` event records what each
+provider said, and stops a second send. Failed, declined and refunded orders send nothing. Turn it
+off with `Payments:FulfilmentSms=false`.
 
 ## Finance
 
@@ -133,7 +157,8 @@ Secrets belong only in `/opt/grid/.env`. See `deploy/.env.example`.
 | `ChargePercent` | `0` | Hint shown for Hubtel's charge |
 | `MinAmount`, `MaxAmount` | `1`, `1000` | Airtime is also capped at 100 |
 | `DisabledProducts` | | Product codes to pause |
-| `StatusCheckDelaySeconds` | `300` | |
+| `StatusCheckDelaySeconds` | `30` | First status check after a prompt or a bill |
+| `FulfilmentSms` | `true` | Text the payer, and a top-up's recipient, when an order is fulfilled |
 | `PaymentUnpaidFailMinutes`, `BillUnpaidFailMinutes` | `15`, `60` | |
 | `BillRetrySeconds`, `MaxBillAttempts` | `120`, `10` | |
 | `ReviewAfterHours` | `24` | |

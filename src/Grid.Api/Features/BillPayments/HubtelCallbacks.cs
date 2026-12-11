@@ -37,7 +37,39 @@ public sealed class CallbackUrls(IOptions<BillPaymentOptions> options)
 public sealed class HubtelCallbackHandler(GridDbContext db, OrderTransitions transitions, CallbackUrls urls,
     ServicePayments.ServicePaymentService servicePayments, IOptions<BillPaymentOptions> options, ILogger<HubtelCallbackHandler> logger)
 {
-    public async Task HandleAsync(CallbackKind kind, Guid id, string signature, IPAddress? source, JsonElement body, CancellationToken ct)
+    /// <summary>
+    /// Applies the callback in <paramref name="request"/>. The body is read whatever content type
+    /// Hubtel labels it with, so a missing or unusual header can't turn a real callback away.
+    /// </summary>
+    public async Task HandleAsync(CallbackKind kind, Guid id, string signature, HttpRequest request, CancellationToken ct)
+    {
+        var source = request.HttpContext.Connection.RemoteIpAddress;
+        try
+        {
+            await ApplyAsync(kind, id, signature, source, await ReadBodyAsync(request, ct), ct);
+        }
+        catch (ApiException ex)
+        {
+            // Hubtel won't send it again, so a refused callback leaves the row to the status checks.
+            logger.LogWarning("Hubtel {Kind} callback for {Id} refused: {Code} (from {Source})", kind, id, ex.Code, source);
+            throw;
+        }
+    }
+
+    private static async Task<JsonElement> ReadBodyAsync(HttpRequest request, CancellationToken ct)
+    {
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            throw new ApiException(400, "payments.callback_unreadable", "The callback body is not JSON.");
+        }
+    }
+
+    private async Task ApplyAsync(CallbackKind kind, Guid id, string signature, IPAddress? source, JsonElement body, CancellationToken ct)
     {
         if (!urls.IsValid(kind, id, signature)) throw Forbidden();
         CheckSource(kind, id, source);

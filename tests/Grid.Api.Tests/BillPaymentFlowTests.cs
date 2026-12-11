@@ -95,6 +95,134 @@ public sealed class BillPaymentFlowTests
         Assert.Equal(TxnState.Pending, (await rig.OrderRowAsync(id)).PaymentState);
     }
 
+    [Fact]
+    public async Task A_callback_is_read_whatever_its_content_type_and_an_unreadable_one_is_logged()
+    {
+        var logs = new List<LogRecord>();
+        await using var rig = await Rig.CreateAsync(spans: [], logs: logs);
+        var id = await rig.PlaceIdAsync();
+        var reference = (await rig.OrderRowAsync(id)).ClientReference;
+        var path = rig.CallbackPath(reference);
+
+        var unreadable = await rig.Client.PostAsync(path, new StringContent("not json", System.Text.Encoding.UTF8, "text/plain"));
+        await Json.ExpectErrorAsync(unreadable, 400, "payments.callback_unreadable");
+        // The code before this answered 404 to both of these, so Hubtel's news was lost.
+        var json = JsonSerializer.Serialize(Rig.Callback(reference, 100m));
+        var unlabelled = new StringContent(json);
+        unlabelled.Headers.ContentType = null;
+        await Json.ExpectSuccessAsync(await rig.Client.PostAsync(path, unlabelled));
+        await Json.ExpectSuccessAsync(await rig.Client.PostAsync(path, new StringContent(json, System.Text.Encoding.UTF8, "text/plain")));
+        Assert.Equal("Processing", (await rig.OrderAsync(id)).GetProperty("status").GetString());
+
+        List<LogRecord> records;
+        lock (logs) records = [.. logs];
+        var refused = Assert.Single(records, r => r.FormattedMessage?.Contains("callback for") == true && r.FormattedMessage.Contains("refused"));
+        Assert.Equal(LogLevel.Warning, refused.LogLevel);
+        Assert.Contains("payments.callback_unreadable", refused.FormattedMessage);
+    }
+
+    [Fact]
+    public async Task A_bill_delivered_for_a_different_amount_completes_and_goes_to_review()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var id = await rig.PaidOrderAsync();
+        var bill = await rig.BillRowAsync(id);
+        await Json.ExpectSuccessAsync(await rig.Client.PostAsJsonAsync(rig.CallbackPath(bill.ClientReference), Rig.Callback(bill.ClientReference, 99.5m)));
+
+        var order = await rig.OrderRowAsync(id);
+        Assert.Equal(OrderStatus.Completed, order.Status);
+        Assert.Equal("bill_amount_mismatch", order.ReviewReason);
+        Assert.Equal(TxnState.Succeeded, (await rig.BillRowAsync(id)).State);
+        Assert.Contains("99.50 for 100.00", await rig.Factory.WithDbAsync(db =>
+            db.OrderEvents.Where(e => e.OrderId == id && e.Kind == "BillAmountReported").Select(e => e.Detail).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task Without_a_callback_a_status_check_completes_the_bill_within_a_minute()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Config.StatusCheckDelaySeconds = new BillPaymentOptions().StatusCheckDelaySeconds;
+        var id = await rig.PlaceIdAsync();
+        var reference = (await rig.OrderRowAsync(id)).ClientReference;
+        await Json.ExpectSuccessAsync(await rig.Client.PostAsJsonAsync(rig.CallbackPath(reference), Rig.Callback(reference, 100m)));
+        await rig.RunDueAsync(); // Sends the bill.
+        var bill = await rig.BillRowAsync(id);
+        Assert.Equal(TxnState.Pending, bill.State);
+        Assert.Equal(TimeSpan.FromSeconds(30), bill.NextCheckAt - bill.SubmittedAt);
+
+        rig.Factory.Time.Advance(TimeSpan.FromSeconds(31));
+        await rig.RunDueAsync(); // Not delivered yet: look again 30 seconds on.
+        bill = await rig.BillRowAsync(id);
+        Assert.Equal(rig.Factory.Time.GetUtcNow().AddSeconds(30), bill.NextCheckAt);
+
+        rig.Simulator.SetStatus(bill.ClientReference, "Paid");
+        rig.Factory.Time.Advance(TimeSpan.FromSeconds(31));
+        await rig.RunDueAsync();
+        Assert.Equal("Completed", (await rig.OrderAsync(id)).GetProperty("status").GetString());
+    }
+
+    // ---- Texts when an order is fulfilled ----
+
+    [Fact]
+    public async Task Airtime_for_someone_else_texts_the_payer_and_the_recipient_once()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var id = await rig.PlaceIdAsync(new { productCode = "MtnAirtime", accountNumber = "0244000111", amount = Rig.Ghs("5.00") });
+        var reference = OrderViews.Reference(await rig.OrderRowAsync(id));
+        await rig.DeliverAsync(id);
+        await rig.PumpAsync();
+        await rig.PumpAsync();
+
+        var texts = rig.FulfilmentTexts();
+        Assert.Equal(2, texts.Count);
+        var payer = Assert.Single(texts, t => t.Purpose == FulfilmentTexts.PayerPurpose);
+        Assert.Equal(Payer, payer.To);
+        Assert.Equal($"GRID: GHS 5.00 of MTN airtime sent to 0244000111. Ref {reference}.", payer.Body);
+        var recipient = Assert.Single(texts, t => t.Purpose == FulfilmentTexts.RecipientPurpose);
+        Assert.Equal("233244000111", recipient.To);
+        Assert.Equal("Payment (0551234567) sent you GHS 5.00 of MTN airtime with GRID.", recipient.Body);
+        Assert.All(texts, t => Assert.True(t.Body.Length <= 160));
+        Assert.Null((await rig.OrderRowAsync(id)).NextCheckAt);
+        Assert.Contains("TopUpReceived:accepted", await rig.Factory.WithDbAsync(db =>
+            db.OrderEvents.Where(e => e.OrderId == id && e.Kind == FulfilmentTexts.SentEvent).Select(e => e.Detail).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task Data_for_your_own_number_and_bills_send_the_payer_one_text()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var own = await rig.PlaceIdAsync(new { productCode = "MtnData", accountNumber = "0551234567", amount = Rig.Ghs("40.00"), bundle = "flexi_data_bundle" }, "own");
+        await rig.DeliverAsync(own);
+        var ecg = await rig.PlaceIdAsync(key: "ecg");
+        await rig.DeliverAsync(ecg);
+        await rig.PumpAsync();
+
+        var texts = rig.FulfilmentTexts();
+        Assert.All(texts, t => Assert.Equal((Payer, FulfilmentTexts.PayerPurpose), (t.To, t.Purpose)));
+        var ownRef = OrderViews.Reference(await rig.OrderRowAsync(own));
+        var ecgRef = OrderViews.Reference(await rig.OrderRowAsync(ecg));
+        Assert.Contains(texts, t => t.Body == $"GRID: GHS 40.00 of MTN data is now on your number. Ref {ownRef}.");
+        Assert.Contains(texts, t => t.Body == $"GRID: Your GHS 100.00 ECG prepaid payment for P191177631 is complete. Ref {ecgRef}.");
+        Assert.Equal(2, texts.Count);
+    }
+
+    [Fact]
+    public async Task No_texts_when_turned_off_or_when_the_order_is_not_fulfilled()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var failed = await rig.PlaceIdAsync(key: "declined");
+        var reference = (await rig.OrderRowAsync(failed)).ClientReference;
+        await Json.ExpectSuccessAsync(await rig.Client.PostAsJsonAsync(rig.CallbackPath(reference), Rig.Callback(reference, 100m, "2001")));
+        await rig.PumpAsync();
+
+        rig.Config.FulfilmentSms = false;
+        var id = await rig.PlaceIdAsync(new { productCode = "MtnAirtime", accountNumber = "0244000111", amount = Rig.Ghs("5.00") });
+        await rig.DeliverAsync(id);
+        await rig.PumpAsync();
+        Assert.Equal(OrderStatus.Completed, (await rig.OrderRowAsync(id)).Status);
+        Assert.Empty(rig.FulfilmentTexts());
+    }
+
     // ---- Telemetry ----
 
     [Fact]
@@ -742,6 +870,21 @@ public sealed class BillPaymentFlowTests
             await using var scope = Factory.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<BillPaymentProcessor>().RunDueAsync(100);
         }
+
+        /// <summary>Confirms the order's payment and its bill through Hubtel's callbacks.</summary>
+        public async Task DeliverAsync(Guid id)
+        {
+            var reference = (await OrderRowAsync(id)).ClientReference;
+            var total = (await OrderRowAsync(id)).Total;
+            await Json.ExpectSuccessAsync(await Client.PostAsJsonAsync(CallbackPath(reference), Callback(reference, total)));
+            await RunDueAsync();
+            var bill = await BillRowAsync(id);
+            await Json.ExpectSuccessAsync(await Client.PostAsJsonAsync(CallbackPath(bill.ClientReference), Callback(bill.ClientReference, bill.Amount)));
+        }
+
+        public List<Grid.Api.Integrations.Sms.SmsMessage> FulfilmentTexts() =>
+            [.. Factory.Sms.Sent.Where(m => m.Purpose is Grid.Api.Features.BillPayments.FulfilmentTexts.PayerPurpose
+                or Grid.Api.Features.BillPayments.FulfilmentTexts.RecipientPurpose)];
 
         public string CallbackPath(string reference) => new Uri(Simulator.Snapshot.Find(reference).CallbackUrl).AbsolutePath;
 

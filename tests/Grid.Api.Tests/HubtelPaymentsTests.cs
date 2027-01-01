@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Grid.Api.Features.BillPayments;
 using Grid.Api.Integrations.Hubtel;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -130,6 +131,31 @@ public class HubtelPaymentsTests
             """);
         Assert.Equal(new BeneficiaryCandidate("091019010006", "AMAKYE FREMPONG", 371.89m), lookup.Candidates.Single());
         Assert.Equal("3792660ccf0e687b64cdb3f776fd6e368ca4260d", lookup.SessionId);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "Forbidden", 503, "HTTP 403", "Forbidden")]
+    [InlineData(HttpStatusCode.OK, """{"ResponseCode":"2001","Message":"Invalid account number"}""", 404, "code 2001", "Invalid account number")]
+    public async Task A_failed_lookup_logs_hubtels_reason_without_the_full_account(HttpStatusCode status, string body, int shown,
+        string logged, string reason)
+    {
+        var logger = new ListLogger();
+        var client = new HubtelPayments(new HttpClient(new StubHandler(status, body)), Options.Create(new BillPaymentOptions
+        {
+            Hubtel = new() { ApiId = "api-id", ApiKey = "api-key", CollectionAccountNumber = "11684", DisbursementAccountNumber = "11691" },
+        }), logger);
+
+        var ex = await Assert.ThrowsAsync<Common.ApiException>(() =>
+            client.LookupAsync(Product("GhanaWater"), "091019010006", "233242825109", CancellationToken.None));
+
+        Assert.Equal(shown, ex.StatusCode);
+        var line = Assert.Single(logger.Lines);
+        Assert.Contains("GhanaWater", line);
+        Assert.Contains(logged, line);
+        Assert.Contains(reason, line);
+        Assert.Contains("…0006", line);
+        Assert.DoesNotContain("091019010006", line);
+        Assert.DoesNotContain("api-key", line);
     }
 
     [Fact]
@@ -269,5 +295,14 @@ public class HubtelPaymentsTests
             Body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
             return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
+    }
+
+    private sealed class ListLogger : ILogger<HubtelPayments>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add(formatter(state, exception));
     }
 }

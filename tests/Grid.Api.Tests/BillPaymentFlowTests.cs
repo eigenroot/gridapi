@@ -153,7 +153,8 @@ public sealed class BillPaymentFlowTests
         rig.Factory.Time.Advance(TimeSpan.FromSeconds(31));
         await rig.RunDueAsync(); // Not delivered yet: look again 30 seconds on.
         bill = await rig.BillRowAsync(id);
-        Assert.Equal(rig.Factory.Time.GetUtcNow().AddSeconds(30), bill.NextCheckAt);
+        // Postgres keeps microseconds; a Linux clock is finer.
+        Assert.Equal(rig.Factory.Time.GetUtcNow().AddSeconds(30), bill.NextCheckAt!.Value, TimeSpan.FromMilliseconds(1));
 
         rig.Simulator.SetStatus(bill.ClientReference, "Paid");
         rig.Factory.Time.Advance(TimeSpan.FromSeconds(31));

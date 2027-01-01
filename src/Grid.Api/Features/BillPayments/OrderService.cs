@@ -17,7 +17,8 @@ namespace Grid.Api.Features.BillPayments;
 /// The customer side: look a bill up, place an order (which prompts the wallet), and read orders.
 /// </summary>
 public sealed class OrderService(GridDbContext db, CurrentConsumer current, HubtelPayments hubtel, OrderTransitions transitions,
-    CallbackUrls callbacks, IOptions<BillPaymentOptions> options, TimeProvider time, ReviewAccounts reviewAccounts, IMemoryCache cache)
+    CallbackUrls callbacks, IOptions<BillPaymentOptions> options, TimeProvider time, ReviewAccounts reviewAccounts, IMemoryCache cache,
+    QuickBuy.MandateService mandates)
 {
     private BillPaymentOptions Config => options.Value;
     private DateTimeOffset Now => time.GetUtcNow();
@@ -58,7 +59,8 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
         if (await FindReplayAsync(consumer.Id, keyHash, requestHash, ct) is { } replay) return await DescribeAsync(replay, ct);
 
         var product = RequireProduct(request.ProductCode);
-        var channel = request.Channel ?? HubtelPayments.SuggestChannel(consumer.PhoneNumber);
+        // Quick Buy debits the wallet that was approved, which is always the customer's own.
+        var channel = (request.DirectDebit ? null : request.Channel) ?? HubtelPayments.SuggestChannel(consumer.PhoneNumber);
         if (HubtelPayments.Channels.All(c => c.Code != channel))
             throw Errors.Validation([new("channel", "Choose your mobile money network.")]);
         var amount = (request.Amount ?? throw Errors.Validation([new("amount", "Enter an amount.")])).Parse();
@@ -83,7 +85,7 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
             ProductCode = product.Code, AccountNumber = found.AccountNumber, Destination = found.Destination, Bundle = bundle,
             SessionId = found.SessionId, ReceiptEmail = email, CustomerName = found.CustomerName, NameConfirmed = found.NameConfirmed,
             Principal = amount, Fee = fee, Total = amount + fee,
-            ClientReference = "", Channel = channel!, PayerPhone = consumer.PhoneNumber,
+            ClientReference = "", Channel = channel!, PayerPhone = consumer.PhoneNumber, DirectDebit = request.DirectDebit,
             PaymentState = TxnState.Submitting, Status = OrderStatus.AwaitingPayment,
             IdempotencyKeyHash = keyHash, RequestHash = requestHash,
             NextCheckAt = Now + Config.StatusCheckDelay,
@@ -98,6 +100,7 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
                 await tx.CommitAsync(ct);
                 return await DescribeAsync(raced, ct);
             }
+            if (order.DirectDebit) await mandates.RequireDebitAsync(consumer, product, order.Destination, order.Channel, order.Total, ct);
             db.Orders.Add(order);
             transitions.Event(order.Id, "OrderPlaced", $"{product.Code} {order.Total:0.00}");
             await db.SaveChangesAsync(ct);
@@ -105,13 +108,14 @@ public sealed class OrderService(GridDbContext db, CurrentConsumer current, Hubt
         }
 
         // From here on the customer leaving must not stop us recording what Hubtel said.
-        var result = await hubtel.ReceiveMoneyAsync(order.ClientReference, order.PayerPhone, order.Channel, order.Total, $"GRID {product.Name}",
+        var result = await hubtel.ReceiveMoneyAsync(order.ClientReference, order.PayerPhone,
+            order.DirectDebit ? HubtelPayments.DirectDebitChannel(order.Channel)! : order.Channel, order.Total, $"GRID {product.Name}",
             NullIfBlank(consumer.FullName), NullIfBlank(consumer.Email), callbacks.For(CallbackKind.Payment, order.Id), CancellationToken.None);
         db.ChangeTracker.Clear();
         await using (var tx = await db.Database.BeginTransactionAsync(CancellationToken.None))
         {
             order = (await OrderLocks.LockAsync(db, order.Id, CancellationToken.None))!;
-            transitions.PaymentSubmitted(order, result);
+            await transitions.PaymentSubmittedAsync(order, result, CancellationToken.None);
             await db.SaveChangesAsync(CancellationToken.None);
             await tx.CommitAsync(CancellationToken.None);
         }

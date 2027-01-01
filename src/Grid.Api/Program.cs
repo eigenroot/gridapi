@@ -14,6 +14,7 @@ using Grid.Api.Features.Ops;
 using Grid.Api.Features.Properties;
 using Grid.Api.Features.ProviderLeads;
 using Grid.Api.Features.Providers;
+using Grid.Api.Features.QuickBuy;
 using Grid.Api.Features.Support;
 using Grid.Api.Features.UtilityAccounts;
 using Grid.Api.Integrations.Hubtel;
@@ -43,6 +44,7 @@ services.AddOptions<KycOptions>().Bind(config.GetSection(KycOptions.Section)).Va
 services.AddOptions<MediaOptions>().Bind(config.GetSection(MediaOptions.Section)).ValidateOnStart();
 services.AddOptions<PayoutOptions>().Bind(config.GetSection(PayoutOptions.Section)).ValidateOnStart();
 services.AddOptions<BillPaymentOptions>().Bind(config.GetSection(BillPaymentOptions.Section)).ValidateOnStart();
+services.AddOptions<QuickBuyOptions>().Bind(config.GetSection(QuickBuyOptions.Section)).ValidateOnStart();
 services.AddOptions<MarketplaceOptions>().Bind(config.GetSection(MarketplaceOptions.Section)).ValidateOnStart();
 services.AddOptions<AppConfigOptions>().Bind(config.GetSection(AppConfigOptions.Section));
 services.AddOptions<OpsOptions>().Bind(config.GetSection(OpsOptions.Section)).ValidateOnStart();
@@ -58,6 +60,7 @@ services.AddSingleton<IValidateOptions<KycOptions>, KycOptionsValidator>();
 services.AddSingleton<IValidateOptions<MediaOptions>, MediaOptionsValidator>();
 services.AddSingleton<IValidateOptions<PayoutOptions>, PayoutOptionsValidator>();
 services.AddSingleton<IValidateOptions<BillPaymentOptions>, BillPaymentOptionsValidator>();
+services.AddSingleton<IValidateOptions<QuickBuyOptions>, QuickBuyOptionsValidator>();
 
 if (builder.Environment.IsProduction() && config.GetValue<bool>("Otp:DevelopmentMode"))
     throw new InvalidOperationException("Otp:DevelopmentMode must not be enabled in Production.");
@@ -118,8 +121,14 @@ services.AddMemoryCache();
 services.AddScoped<OrderService>();
 services.AddScoped<HubtelCallbackHandler>();
 services.AddScoped<FinanceService>();
+services.AddScoped<FulfilmentTexts>();
 services.AddScoped<BillPaymentProcessor>();
 services.AddHostedService<BillPaymentWorker>();
+
+// ---- Quick Buy: typed airtime and data requests on a standing approval; QuickBuy:Enabled opens it ----
+services.AddScoped<MandateService>();
+services.AddScoped<QuickBuyService>();
+services.AddHttpClient<IPurchaseParser, OpenAiPurchaseParser>().RemoveAllLoggers();
 
 // ---- Auth ----
 services.AddScoped<OtpService>();
@@ -276,6 +285,7 @@ api.MapSupportEndpoints();
 api.MapProviderLeadEndpoints();
 api.MapOpsEndpoints();
 api.MapBillPaymentEndpoints();
+api.MapQuickBuyEndpoints();
 
 // Unknown routes get the envelope too.
 app.MapFallback((HttpContext http) =>

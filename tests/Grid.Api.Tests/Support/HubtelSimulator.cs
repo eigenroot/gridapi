@@ -11,7 +11,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Grid.Api.Features.QuickBuy;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Grid.Api.Tests.Support;
@@ -54,6 +57,33 @@ public sealed class HubtelSimulator : IAsyncDisposable
         if (collection is not null) _state.CollectionMode = collection;
         if (purchase is not null) _state.PurchaseMode = purchase;
         if (refund is not null) _state.RefundMode = refund;
+    }
+
+    /// <summary>
+    /// start: ussd | otp | reject | lost (recorded, no answer) | http-error. cancel: accept | http-error.
+    /// reactivate: accept | reject.
+    /// </summary>
+    public void ConfigureMandates(string? start = null, string? cancel = null, string? reactivate = null)
+    {
+        if (start is not null) _state.MandateMode = start;
+        if (cancel is not null) _state.CancelMode = cancel;
+        if (reactivate is not null) _state.ReactivateMode = reactivate;
+    }
+
+    /// <summary>PENDING | APPROVED | REJECTED | EXPIRED | CANCELLED, for the latest mandate.</summary>
+    public void SetMandate(string status) => _state.Mandate!.Status = status;
+    public SimMandate? Mandate => _state.Mandate;
+    public IReadOnlyList<string> MandateCalls => [.. _state.MandateCalls];
+
+    public sealed class SimMandate
+    {
+        public required string Reference { get; init; }
+        public required string Phone { get; init; }
+        public required string Channel { get; init; }
+        public required string CallbackUrl { get; init; }
+        public required string Verification { get; init; }
+        public string HubtelId { get; } = Guid.NewGuid().ToString("N");
+        public string Status { get; set; } = "PENDING";
     }
 
     public void SetBalances(decimal? collection = null, decimal? floatBalance = null)
@@ -119,6 +149,9 @@ public sealed class HubtelSimulator : IAsyncDisposable
         public decimal CollectionBalance = 5000m, FloatBalance = 10000m;
         public (string Name, string Meter, decimal Amount)[] Meters = [("TEST CUSTOMER", "P191177631", -1.1432m)];
         public readonly ConcurrentDictionary<string, string> RegisteredNames = new() { ["233244000111"] = "AMA MENSAH" };
+        public string MandateMode = "ussd", CancelMode = "accept", ReactivateMode = "accept";
+        public SimMandate? Mandate;
+        public readonly ConcurrentQueue<string> MandateCalls = new();
         private int _collections, _purchases, _status, _refunds, _transfers, _lookups, _names;
 
         public Sim Snapshot() => new(_collections, _purchases, _status, _refunds, _transfers, _lookups,
@@ -220,9 +253,46 @@ public sealed class HubtelSimulator : IAsyncDisposable
                         transferAmount = item.Amount, status = item.Status, failureReason = (string?)null } });
                     return;
                 }
+                // Replies follow Hubtel's Direct Debit guide, including the status reply's "code".
+                case ["api", "v2", "merchant", Collection, "preapproval", "initiate"]:
+                {
+                    MandateCalls.Enqueue("initiate");
+                    if (MandateMode == "reject") { await Reply(new { message = "Validation errors", responseCode = "4000", data = (object?)null }, 400); return; }
+                    if (MandateMode == "http-error") { await Reply(new { }, 503); return; }
+                    Mandate = new() { Reference = Text("clientReferenceId")!, Phone = Text("customerMsisdn")!, Channel = Text("channel")!,
+                        CallbackUrl = Text("callbackUrl")!, Verification = MandateMode == "otp" ? "OTP" : "USSD" };
+                    if (MandateMode == "lost") { ctx.Abort(); return; }
+                    await Reply(Started(Mandate)); return;
+                }
+                case ["api", "v2", "merchant", Collection, "preapproval", "reactivate"]:
+                    MandateCalls.Enqueue("reactivate");
+                    if (ReactivateMode == "reject" || Mandate is null) { await Reply(new { message = "Not Found", responseCode = "4004", data = (object?)null }, 404); return; }
+                    Mandate.Status = "PENDING";
+                    await Reply(Started(Mandate)); return;
+                case ["api", "v2", "merchant", Collection, "preapproval", "verifyotp"]:
+                    MandateCalls.Enqueue("verify " + Text("otpCode"));
+                    if (Text("otpCode") != "HNRM-1234" || Text("hubtelPreApprovalId") != Mandate?.HubtelId)
+                    { await Reply(new { message = "Invalid OTP", responseCode = "4000", data = (object?)null }, 400); return; }
+                    Mandate!.Status = "APPROVED";
+                    await Reply(Started(Mandate)); return;
+                case ["api", "v2", "merchant", Collection, "preapproval", var reference, "status"]:
+                    MandateCalls.Enqueue("status");
+                    if (Mandate?.Reference != reference) { await Reply(new { message = "Not Found", responseCode = "4004", data = (object?)null }, 404); return; }
+                    await Reply(new { message = "Success", code = "2000", data = new { customerMsisdn = Mandate.Phone, verificationType = Mandate.Verification,
+                        preapprovalStatus = Mandate.Status, hubtelPreapprovalId = Mandate.HubtelId, clientReferenceId = Mandate.Reference, createdAt = DateTimeOffset.UtcNow } });
+                    return;
+                case ["api", "v2", "merchant", Collection, "preapproval", var phone, "cancel"]:
+                    MandateCalls.Enqueue("cancel " + phone);
+                    if (CancelMode == "http-error") { await Reply(new { }, 503); return; }
+                    if (CancelMode == "lost") { ctx.Abort(); return; }
+                    if (Mandate?.Phone == phone) Mandate.Status = "CANCELLED";
+                    await Reply(new { message = "Success", responseCode = "2000", data = true }); return;
                 default:
                     await Reply(new { ResponseCode = "4101", Message = "Could not find prepaid account or endpoint" }, 404); return;
             }
+
+            static object Started(SimMandate m) => new { message = "Success", responseCode = "2000", data = new { hubtelPreApprovalId = m.HubtelId,
+                clientReferenceId = m.Reference, verificationType = m.Verification, otpPrefix = m.Verification == "OTP" ? "HNRM" : null, preapprovalStatus = m.Status } };
 
             SimTransaction? Record(string kind, string reference, string callback, decimal amount, string status, string? service)
             {
@@ -260,11 +330,26 @@ public sealed class HubtelSimulator : IAsyncDisposable
     }
 }
 
+/// <summary>Answers Quick Buy requests with whatever a test set, and remembers what it was sent.</summary>
+public sealed class FakePurchaseParser : IPurchaseParser
+{
+    public ParsedPurchase? Answer { get; set; }
+    public List<string> Seen { get; } = [];
+
+    public Task<ParsedPurchase?> ParseAsync(string text, CancellationToken ct)
+    {
+        Seen.Add(text);
+        return Task.FromResult(Answer);
+    }
+}
+
 public sealed class PaymentApiFactory(HubtelSimulator simulator, bool docs = false, List<Activity>? spans = null, List<LogRecord>? logs = null) : ApiFactory
 {
     public const string FinancePhone = "233209990000";
 
     protected override string PaymentMode => "Hubtel";
+
+    public FakePurchaseParser Parser { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -283,6 +368,10 @@ public sealed class PaymentApiFactory(HubtelSimulator simulator, bool docs = fal
             });
         }
         builder.UseSetting("Payments:RunWorker", "false");
+        builder.UseSetting("QuickBuy:Enabled", "true");
+        builder.UseSetting("QuickBuy:PilotPhones:0", "0551234567");
+        builder.UseSetting("QuickBuy:OpenAiApiKey", "test-key");
+        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IPurchaseParser>(Parser)));
         builder.UseSetting("Payments:CallbackBaseUrl", "https://grid-callback.test");
         // Tests drive outcomes through status checks, so don't wait for an overdue callback.
         builder.UseSetting("Payments:StatusCheckDelaySeconds", "0");
@@ -296,7 +385,7 @@ public sealed class PaymentApiFactory(HubtelSimulator simulator, bool docs = fal
         builder.UseSetting("Payments:Hubtel:DisbursementAccountNumber", HubtelSimulator.Disbursement);
         builder.UseSetting("Payments:Hubtel:CallbackSecret", "test-callback-secret-at-least-32-characters");
         builder.UseSetting("Payments:Hubtel:FallbackReceiptEmail", "receipts@grid.test");
-        foreach (var key in new[] { "ReceiveMoneyBaseUrl", "CommissionBaseUrl", "StatusBaseUrl", "RefundBaseUrl", "TransferBaseUrl" })
+        foreach (var key in new[] { "ReceiveMoneyBaseUrl", "CommissionBaseUrl", "StatusBaseUrl", "RefundBaseUrl", "TransferBaseUrl", "PreapprovalBaseUrl" })
             builder.UseSetting("Payments:Hubtel:" + key, simulator.Url);
     }
 }

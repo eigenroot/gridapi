@@ -1,5 +1,6 @@
 using Grid.Api.Features.BillPayments;
 using Grid.Api.Features.Consumers;
+using Grid.Api.Features.QuickBuy;
 using Microsoft.EntityFrameworkCore;
 
 namespace Grid.Api.Data;
@@ -11,6 +12,7 @@ public sealed partial class GridDbContext
     public DbSet<Refund> Refunds => Set<Refund>();
     public DbSet<FloatTransfer> FloatTransfers => Set<FloatTransfer>();
     public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
+    public DbSet<Mandate> Mandates => Set<Mandate>();
 
     private static void ConfigureBillPayments(ModelBuilder model)
     {
@@ -72,6 +74,20 @@ public sealed partial class GridDbContext
             e.HasIndex(x => new { x.OrderId, x.CreatedAt });
             e.Property(x => x.Kind).HasMaxLength(64);
             e.Property(x => x.Detail).HasMaxLength(500);
+        });
+
+        model.Entity<Mandate>(e =>
+        {
+            e.HasOne<Consumer>().WithMany().HasForeignKey(m => m.ConsumerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(m => m.ConsumerId).IsUnique();
+            e.HasIndex(m => m.NextCheckAt).HasFilter("next_check_at IS NOT NULL");
+            e.Property(m => m.Phone).HasMaxLength(12);
+            e.Property(m => m.Channel).HasMaxLength(20);
+            e.Property(m => m.ClientReference).HasMaxLength(36);
+            e.Property(m => m.HubtelId).HasMaxLength(64);
+            e.Property(m => m.Verification).HasMaxLength(10);
+            e.Property(m => m.OtpPrefix).HasMaxLength(16);
+            e.Property(m => m.Error).HasMaxLength(64);
         });
 
         foreach (var type in new[] { typeof(Order), typeof(Bill), typeof(Refund), typeof(FloatTransfer) })

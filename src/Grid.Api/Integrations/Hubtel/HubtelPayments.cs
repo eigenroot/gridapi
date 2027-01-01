@@ -34,6 +34,20 @@ public sealed record HubtelResult(
     public bool IsRefunded => string.Equals(Status, "Refunded", StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>
+/// What Hubtel said about a Direct Debit preapproval. <see cref="HubtelOutcome.Succeeded"/> means
+/// the customer has approved it.
+/// </summary>
+public sealed record HubtelMandate(
+    HubtelOutcome Outcome,
+    string? HubtelId = null,
+    string? Reference = null,
+    string? Verification = null,
+    string? OtpPrefix = null,
+    string? ErrorCode = null,
+    bool Cancelled = false,
+    bool NotFound = false);
+
 public sealed record MobileMoneyChannel(string Code, string Name, PhoneNetwork Network);
 
 /// <summary>One account the biller knows; an ECG phone lookup can return several meters.</summary>
@@ -66,6 +80,13 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
 
     public static string? SuggestChannel(string phone) =>
         Channels.FirstOrDefault(c => c.Network == PhoneNumbers.GuessNetwork(phone))?.Code;
+
+    /// <summary>
+    /// The channel that debits an approved wallet without prompting it, or null where Hubtel has
+    /// none (AirtelTigo).
+    /// </summary>
+    public static string? DirectDebitChannel(string channel) =>
+        channel is "mtn-gh" or "vodafone-gh" ? channel + "-direct-debit" : null;
 
     public async Task<BeneficiaryLookup> LookupAsync(BillProduct product, string destination, string? mobile, CancellationToken ct)
     {
@@ -158,6 +179,54 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
         var reply = await SendAsync(HttpMethod.Get, Config.TransferBaseUrl,
             $"/api/inter-transfers/status/{Esc(Config.CollectionAccountNumber)}?clientReference={Esc(reference)}", null, ct);
         return InterpretTransferStatus(reference, reply.Status, reply.Body);
+    }
+
+    // ---- Direct Debit preapprovals (mandates) ----
+
+    private string PreapprovalPath(string rest) => $"/api/v2/merchant/{Esc(Config.CollectionAccountNumber)}/preapproval/{rest}";
+
+    /// <summary>Asks the customer to approve future debits, by USSD prompt or texted code as Hubtel decides.</summary>
+    public async Task<HubtelMandate> StartMandateAsync(string reference, string phone, string directDebitChannel, string callbackUrl, CancellationToken ct)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["clientReferenceId"] = reference, ["customerMsisdn"] = phone, ["channel"] = directDebitChannel, ["callbackUrl"] = callbackUrl,
+        };
+        var reply = await SendAsync(HttpMethod.Post, Config.PreapprovalBaseUrl, PreapprovalPath("initiate"), body, ct);
+        return InterpretMandate(reply.Status, reply.Body);
+    }
+
+    /// <summary>Brings back a mandate the customer cancelled; they approve it again.</summary>
+    public async Task<HubtelMandate> ReactivateMandateAsync(string phone, string callbackUrl, CancellationToken ct)
+    {
+        var body = new Dictionary<string, object?> { ["callbackUrl"] = callbackUrl, ["customerMsisdn"] = phone };
+        var reply = await SendAsync(HttpMethod.Post, Config.PreapprovalBaseUrl, PreapprovalPath("reactivate"), body, ct);
+        return InterpretMandate(reply.Status, reply.Body);
+    }
+
+    /// <summary><paramref name="otp"/> is Hubtel's prefix, a hyphen and the customer's four digits.</summary>
+    public async Task<HubtelMandate> VerifyMandateAsync(string phone, string hubtelId, string reference, string otp, CancellationToken ct)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["customerMsisdn"] = phone, ["hubtelPreApprovalId"] = hubtelId, ["clientReferenceId"] = reference, ["otpCode"] = otp,
+        };
+        var reply = await SendAsync(HttpMethod.Post, Config.PreapprovalBaseUrl, PreapprovalPath("verifyotp"), body, ct);
+        return InterpretMandate(reply.Status, reply.Body);
+    }
+
+    public async Task<HubtelMandate> GetMandateAsync(string reference, CancellationToken ct)
+    {
+        var reply = await SendAsync(HttpMethod.Get, Config.PreapprovalBaseUrl, PreapprovalPath($"{Esc(reference)}/status"), null, ct);
+        return InterpretMandate(reply.Status, reply.Body);
+    }
+
+    /// <summary>Whether Hubtel no longer holds an approval for this number. A GET, but it does cancel.</summary>
+    public async Task<bool> CancelMandateAsync(string phone, CancellationToken ct)
+    {
+        var reply = await SendAsync(HttpMethod.Get, Config.PreapprovalBaseUrl, PreapprovalPath($"{Esc(phone)}/cancel"), null, ct,
+            logPath: PreapprovalPath($"{PhoneNumbers.Mask(phone)}/cancel"));
+        return MandateCode(Parse(reply.Body)) is "2000" or "4004";
     }
 
     // ---- Interpretation: static so tests can replay Hubtel's documented samples ----
@@ -297,6 +366,43 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
         return code == "4075" ? common with { Retryable = true, InsufficientFloat = true } : common;
     }
 
+    internal static HubtelMandate InterpretMandate(HttpStatusCode? status, string? body)
+    {
+        var root = Parse(body);
+        var code = MandateCode(root);
+        if (code is null)
+            return status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                ? new(HubtelOutcome.Failed, ErrorCode: "hubtel.forbidden") : new(HubtelOutcome.Unknown, ErrorCode: "hubtel.unconfirmed");
+        if (code == "4004") return new(HubtelOutcome.Failed, ErrorCode: "hubtel.4004", NotFound: true);
+        if (code != "2000")
+            return new(code.StartsWith('4') ? HubtelOutcome.Failed : HubtelOutcome.Unknown, ErrorCode: $"hubtel.{code}");
+
+        var data = Field(root, "data");
+        var state = Trim(Text(data, "preapprovalStatus"));
+        var outcome = MandateOutcome(state);
+        return new(outcome, Fits(Text(data, "hubtelPreApprovalId"), 64), Fits(Text(data, "clientReferenceId"), 36),
+            Fits(Text(data, "verificationType"), 10)?.ToUpperInvariant(), Fits(Text(data, "otpPrefix"), 16),
+            outcome == HubtelOutcome.Failed ? $"mandate.{Fits(state, 32)?.ToLowerInvariant()}" : null,
+            Cancelled: state?.StartsWith("cancel", StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    /// <summary>Preapproval callbacks put their fields at the top level, unlike payment callbacks.</summary>
+    public static (string? Reference, HubtelOutcome Outcome) InterpretMandateCallback(JsonElement root) =>
+        (Trim(Text(root, "ClientReferenceId")), MandateOutcome(Trim(Text(root, "PreapprovalStatus"))));
+
+    private static HubtelOutcome MandateOutcome(string? state) => state?.ToUpperInvariant() switch
+    {
+        "APPROVED" => HubtelOutcome.Succeeded,
+        null or "" or "PENDING" => HubtelOutcome.Pending,
+        "REJECTED" or "FAILED" or "EXPIRED" or "CANCELLED" or "CANCELED" => HubtelOutcome.Failed,
+        _ => HubtelOutcome.Unknown,
+    };
+
+    /// <summary>Hubtel's status reply names its code <c>code</c>; the other preapproval replies use <c>responseCode</c>.</summary>
+    private static string? MandateCode(JsonElement root) => Trim(Text(root, "responseCode") ?? Text(root, "code"));
+
+    private static string? Fits(string? value, int max) => Trim(value) is { Length: > 0 } v && v.Length <= max ? v : null;
+
     private decimal? Balance((HttpStatusCode? Status, string? Body) reply)
     {
         var root = Parse(reply.Body);
@@ -345,7 +451,8 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
 
     // ---- HTTP ----
 
-    private async Task<(HttpStatusCode? Status, string? Body)> SendAsync(HttpMethod method, string baseUrl, string pathAndQuery, object? body, CancellationToken ct)
+    private async Task<(HttpStatusCode? Status, string? Body)> SendAsync(HttpMethod method, string baseUrl, string pathAndQuery, object? body, CancellationToken ct,
+        string? logPath = null)
     {
         using var request = new HttpRequestMessage(method, new Uri(baseUrl.TrimEnd('/') + pathAndQuery));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
@@ -363,7 +470,7 @@ public sealed partial class HubtelPayments(HttpClient http, IOptions<BillPayment
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
         {
             // Even a cancelled call may have been accepted by Hubtel; the caller treats this as unknown.
-            logger.LogWarning("Hubtel {Method} {Path} got no answer: {Error}", method, pathAndQuery.Split('?')[0], ex.GetType().Name);
+            logger.LogWarning("Hubtel {Method} {Path} got no answer: {Error}", method, logPath ?? pathAndQuery.Split('?')[0], ex.GetType().Name);
             return (null, null);
         }
     }

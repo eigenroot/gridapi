@@ -18,13 +18,14 @@ namespace Grid.Api.Features.Consumers;
 ///
 /// <para>Erased: name, email and phone (the number is freed, so the person can sign up again as
 /// someone new), home addresses and saved utility accounts, addresses on past bookings, the
-/// provider profile, ID and portfolio images (deleted from storage), payout account numbers,
-/// support messages, leads and sessions.</para>
+/// Quick Buy approval (cancelled with Hubtel first), the provider profile, ID and portfolio images
+/// (deleted from storage), payout account numbers, support messages, leads and sessions.</para>
 ///
 /// <para>Kept, no longer tied to a name: bill payment, booking, earning and payout records,
 /// which GRID must keep as financial records.</para>
 /// </summary>
-public sealed class AccountDeletion(GridDbContext db, IMediaStore media, TimeProvider time, ILogger<AccountDeletion> logger)
+public sealed class AccountDeletion(GridDbContext db, IMediaStore media, QuickBuy.MandateService mandates, TimeProvider time,
+    ILogger<AccountDeletion> logger)
 {
     public const string Removed = "Removed";
 
@@ -74,6 +75,15 @@ public sealed class AccountDeletion(GridDbContext db, IMediaStore media, TimePro
         var phone = consumer.PhoneNumber;
         List<string> storageKeys;
 
+        // GRID must not keep a standing approval on a wallet whose owner has left.
+        if (!await mandates.CancelAsync(id, ct))
+        {
+            const string reason = "We couldn't turn off Quick Buy with your mobile money network. Try again in a few minutes.";
+            throw new ApiException(409, "account.deletion_blocked", reason, new { reasons = new[] { reason } });
+        }
+        db.ChangeTracker.Clear();
+        db.Attach(consumer);
+
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             // Bookings keep their own copy of the address and name.
@@ -118,6 +128,7 @@ public sealed class AccountDeletion(GridDbContext db, IMediaStore media, TimePro
             await db.MediaObjects.Where(m => m.OwnerConsumerId == id).ExecuteDeleteAsync(ct);
 
             await db.ProviderLeads.Where(l => l.ConsumerId == id || l.PhoneNumber == phone).ExecuteDeleteAsync(ct);
+            await db.Mandates.Where(m => m.ConsumerId == id).ExecuteDeleteAsync(ct);
             await db.OtpChallenges.Where(c => c.PhoneNumber == phone).ExecuteDeleteAsync(ct);
             await db.RefreshTokens.Where(t => t.ConsumerId == id).ExecuteDeleteAsync(ct);
 

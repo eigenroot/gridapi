@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Grid.Api.Common;
 
 namespace Grid.Api.Features.BillPayments;
@@ -29,10 +28,10 @@ public static class BillPaymentEndpoints
         var callbacks = api.MapGroup("/hubtel/callbacks").WithTags("Hubtel callbacks").AllowAnonymous();
         foreach (var kind in Enum.GetValues<CallbackKind>())
         {
-            callbacks.MapPost($"/{CallbackUrls.Segment(kind)}/{{id:guid}}/{{signature}}", async (Guid id, string signature, JsonElement body,
+            callbacks.MapPost($"/{CallbackUrls.Segment(kind)}/{{id:guid}}/{{signature}}", async (Guid id, string signature,
                 HttpContext http, HubtelCallbackHandler handler, CancellationToken ct) =>
             {
-                await handler.HandleAsync(kind, id, signature, http.Connection.RemoteIpAddress, body, ct);
+                await handler.HandleAsync(kind, id, signature, http.Request, ct);
                 return Envelope.Empty();
             });
         }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Grid.Api.Common;
 using Grid.Api.Features.UtilityAccounts;
@@ -28,7 +29,8 @@ public sealed record LookupRequest(string? ProductCode, string? AccountNumber = 
 /// <summary>
 /// <c>accountNumber</c> is the meter, smartcard, landline or phone; <c>phoneNumber</c> is the phone an
 /// ECG or water account is linked to (default: yours). <c>bundle</c> is required for data and must
-/// match one offered at exactly <c>amount</c>.
+/// match one offered at exactly <c>amount</c>. <c>directDebit</c> is Quick Buy: it debits the wallet on
+/// the customer's standing approval instead of prompting it.
 /// </summary>
 public sealed record CreateOrderRequest(
     string? ProductCode,
@@ -39,7 +41,9 @@ public sealed record CreateOrderRequest(
     string? Bundle = null,
     string? Channel = null,
     Guid? SavedAccountId = null,
-    Guid? PropertyId = null);
+    Guid? PropertyId = null,
+    // Left out when false, so an app version that never sends it keeps the same idempotency hash.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DirectDebit = false);
 
 public sealed record ReasonRequest(string? Reason);
 public sealed record CompleteRefundRequest(string? Reason, string? ExternalReference, string? Evidence);
@@ -71,7 +75,8 @@ public sealed record RefundSummary(string Status, MoneyDto Amount, string Reason
 
 public sealed record OrderResponse(Guid Id, string Reference, string ProductCode, string AccountNumber, string CustomerName, bool NameConfirmed,
     MoneyDto Principal, MoneyDto Fee, MoneyDto Total, OrderStatus Status, bool NeedsReview, NextAction? NextAction,
-    PaymentSummary Payment, BillSummary? Bill, RefundSummary? Refund, Guid? SavedAccountId, Guid? PropertyId, DateTimeOffset CreatedAt);
+    PaymentSummary Payment, BillSummary? Bill, RefundSummary? Refund, Guid? SavedAccountId, Guid? PropertyId, DateTimeOffset CreatedAt,
+    bool DirectDebit);
 
 public sealed record ReceiptBill(string ResultKind, string? ExternalReference, DateTimeOffset? DeliveredAt);
 
@@ -121,11 +126,11 @@ public static class OrderViews
         var waiting = o.Status == OrderStatus.AwaitingPayment && o.PaymentState is TxnState.Submitting or TxnState.Pending or TxnState.Unknown;
         return new(o.Id, Reference(o), o.ProductCode, o.AccountNumber, o.CustomerName, o.NameConfirmed,
             MoneyDto.From(o.Principal), MoneyDto.From(o.Fee), MoneyDto.From(o.Total), o.Status, o.NeedsReview,
-            waiting ? new NextAction("ApproveOnPhone", o.Channel, masked) : null,
+            waiting && !o.DirectDebit ? new NextAction("ApproveOnPhone", o.Channel, masked) : null,
             new PaymentSummary(o.PaymentState, o.Channel, masked, MoneyDto.From(o.Charges), MoneyDto.From(o.AmountCharged), o.PaidAt, o.PaymentError),
             bill is null ? null : new BillSummary(bill.State, product.ResultKind, bill.ExternalReference, bill.DeliveredAt),
             refund is null ? null : new RefundSummary(RefundStatus(refund), MoneyDto.From(refund.Amount), refund.Reason, refund.CompletedAt),
-            o.SavedAccountId, o.PropertyId, o.CreatedAt);
+            o.SavedAccountId, o.PropertyId, o.CreatedAt, o.DirectDebit);
     }
 
     public static string Reference(Order o) => "GRID-" + o.Id.ToString("N")[^12..].ToUpperInvariant();

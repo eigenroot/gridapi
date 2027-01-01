@@ -52,6 +52,8 @@ public sealed class Order : Entity, IScheduled
     public required string ClientReference { get; set; }
     public required string Channel { get; set; }
     public required string PayerPhone { get; set; }
+    /// <summary>A Quick Buy debit on the customer's standing approval: the wallet isn't prompted.</summary>
+    public bool DirectDebit { get; set; }
     public TxnState PaymentState { get; set; }
     public string? HubtelTransactionId { get; set; }
     /// <summary>Hubtel's order id for the payment; the Refund API is keyed on it.</summary>

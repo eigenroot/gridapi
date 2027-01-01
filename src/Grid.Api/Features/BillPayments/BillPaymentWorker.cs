@@ -13,7 +13,7 @@ namespace Grid.Api.Features.BillPayments;
 /// database transaction, and a row committed as Submitting is never sent again.
 /// </summary>
 public sealed class BillPaymentProcessor(GridDbContext db, HubtelPayments hubtel, OrderTransitions transitions, CallbackUrls callbacks,
-    IOptions<BillPaymentOptions> options, TimeProvider time, ILogger<BillPaymentProcessor> logger)
+    FulfilmentTexts texts, QuickBuy.MandateService mandates, IOptions<BillPaymentOptions> options, TimeProvider time, ILogger<BillPaymentProcessor> logger)
 {
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(5);
     private BillPaymentOptions Config => options.Value;
@@ -24,7 +24,8 @@ public sealed class BillPaymentProcessor(GridDbContext db, HubtelPayments hubtel
         await RunAsync(db.Orders, CheckPaymentAsync, batchSize, ct)
         + await RunAsync(db.Bills, ProcessBillAsync, batchSize, ct)
         + await RunAsync(db.Refunds, ProcessRefundAsync, batchSize, ct)
-        + await RunAsync(db.FloatTransfers, CheckTransferAsync, batchSize, ct);
+        + await RunAsync(db.FloatTransfers, CheckTransferAsync, batchSize, ct)
+        + await RunAsync(db.Mandates, mandates.CheckAsync, batchSize, ct);
 
     private async Task<int> RunAsync<T>(DbSet<T> rows, Func<Guid, CancellationToken, Task> work, int batchSize, CancellationToken ct)
         where T : class, IScheduled
@@ -62,12 +63,18 @@ public sealed class BillPaymentProcessor(GridDbContext db, HubtelPayments hubtel
         return handled;
     }
 
-    // ---- Payments: only ever status-checked; the prompt is sent when the order is placed ----
+    // ---- Orders: the payment is only ever status-checked (the prompt is sent when the order is
+    // placed); a completed order comes back once to text the customer ----
 
     private async Task CheckPaymentAsync(Guid id, CancellationToken ct)
     {
         var snapshot = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == id, ct);
-        if (OrderTransitions.Terminal(snapshot.PaymentState)) { await ClearAsync(db.Orders, id); return; }
+        if (OrderTransitions.Terminal(snapshot.PaymentState))
+        {
+            if (snapshot.Status == OrderStatus.Completed) await texts.SendAsync(id, ct);
+            await ClearAsync(db.Orders, id);
+            return;
+        }
         var result = await hubtel.GetStatusAsync(snapshot.ClientReference, ct);
         await InOrderAsync(id, async order =>
         {

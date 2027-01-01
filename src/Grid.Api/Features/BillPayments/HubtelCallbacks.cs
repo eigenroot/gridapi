@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Grid.Api.Features.BillPayments;
 
-public enum CallbackKind { Payment, Bill, Refund, Transfer, ServicePayment, ServiceRefund }
+public enum CallbackKind { Payment, Bill, Refund, Transfer, ServicePayment, ServiceRefund, Mandate }
 
 /// <summary>
 /// Per-row callback URLs. The last segment is an HMAC of the kind and row id, so the URL alone
@@ -35,7 +35,7 @@ public sealed class CallbackUrls(IOptions<BillPaymentOptions> options)
 /// <see cref="OrderTransitions"/>. Repeats are harmless: a settled row ignores the same news.
 /// </summary>
 public sealed class HubtelCallbackHandler(GridDbContext db, OrderTransitions transitions, CallbackUrls urls,
-    ServicePayments.ServicePaymentService servicePayments, IOptions<BillPaymentOptions> options, ILogger<HubtelCallbackHandler> logger)
+    ServicePayments.ServicePaymentService servicePayments, QuickBuy.MandateService mandates, IOptions<BillPaymentOptions> options, ILogger<HubtelCallbackHandler> logger)
 {
     /// <summary>
     /// Applies the callback in <paramref name="request"/>. The body is read whatever content type
@@ -73,6 +73,7 @@ public sealed class HubtelCallbackHandler(GridDbContext db, OrderTransitions tra
     {
         if (!urls.IsValid(kind, id, signature)) throw Forbidden();
         CheckSource(kind, id, source);
+        if (kind == CallbackKind.Mandate) { await mandates.CallbackAsync(id, body, ct); return; }
         var result = HubtelPayments.InterpretCallback(body, out var reference);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);

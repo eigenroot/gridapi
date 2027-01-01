@@ -796,7 +796,7 @@ public sealed class BillPaymentFlowTests
         Assert.True(document.GetProperty("paths").GetProperty("/api/v1/orders").GetProperty("post").GetProperty("responses").TryGetProperty("201", out _));
     }
 
-    private sealed class Rig : IAsyncDisposable
+    internal sealed class Rig : IAsyncDisposable
     {
         public HubtelSimulator Simulator { get; } = new();
         public PaymentApiFactory Factory { get; private set; } = null!;
@@ -862,6 +862,7 @@ public sealed class BillPaymentFlowTests
             await Factory.WithDbAsync(db => db.Bills.Where(x => x.NextCheckAt != null).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextCheckAt, now)));
             await Factory.WithDbAsync(db => db.Refunds.Where(x => x.NextCheckAt != null).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextCheckAt, now)));
             await Factory.WithDbAsync(db => db.FloatTransfers.Where(x => x.NextCheckAt != null).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextCheckAt, now)));
+            await Factory.WithDbAsync(db => db.Mandates.Where(x => x.NextCheckAt != null).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextCheckAt, now)));
             await RunDueAsync();
         }
 

@@ -110,6 +110,8 @@ public sealed class HubtelPaymentOptions
     public string StatusBaseUrl { get; set; } = "https://api-txnstatus.hubtel.com";
     public string RefundBaseUrl { get; set; } = "https://refund-api.hubtel.com";
     public string TransferBaseUrl { get; set; } = "https://trnf.hubtel.com";
+    /// <summary>Direct Debit preapprovals, for Quick Buy.</summary>
+    public string PreapprovalBaseUrl { get; set; } = "https://preapproval.hubtel.com";
     /// <summary>
     /// Hubtel's MSISDN name query, used for recipient names. Called with the collection account,
     /// per developers.hubtel.com/docs/api/v1/verification/look-up-msisdn-name.
@@ -123,7 +125,7 @@ public sealed class HubtelPaymentOptions
     public string ServiceId(BillProduct product) =>
         ServiceIds.TryGetValue(product.Code, out var id) && !string.IsNullOrWhiteSpace(id) ? id : product.ServiceId;
 
-    public IEnumerable<string> BaseUrls() => [ReceiveMoneyBaseUrl, CommissionBaseUrl, StatusBaseUrl, RefundBaseUrl, TransferBaseUrl];
+    public IEnumerable<string> BaseUrls() => [ReceiveMoneyBaseUrl, CommissionBaseUrl, StatusBaseUrl, RefundBaseUrl, TransferBaseUrl, PreapprovalBaseUrl];
 }
 
 public sealed class BillPaymentOptionsValidator(IHostEnvironment environment) : IValidateOptions<BillPaymentOptions>

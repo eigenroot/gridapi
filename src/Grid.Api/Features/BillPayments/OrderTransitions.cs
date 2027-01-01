@@ -29,7 +29,7 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
     // ---- Payment (the customer's mobile money) ----
 
     /// <summary>Hubtel's immediate answer to the prompt request.</summary>
-    public void PaymentSubmitted(Order order, HubtelResult result)
+    public async Task PaymentSubmittedAsync(Order order, HubtelResult result, CancellationToken ct)
     {
         order.HubtelTransactionId ??= result.TransactionId;
         order.HubtelOrderId ??= result.OrderId;
@@ -40,7 +40,7 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
         switch (result.Outcome)
         {
             case HubtelOutcome.Failed:
-                PaymentFailed(order, result.ErrorCode);
+                await PaymentFailedAsync(order, result.ErrorCode, ct);
                 break;
             default:
                 order.PaymentState = result.Outcome == HubtelOutcome.Unknown ? TxnState.Unknown : TxnState.Pending;
@@ -105,7 +105,7 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
 
             case HubtelOutcome.Failed:
                 if (order.PaymentState == TxnState.Succeeded) Review(order, "payment_evidence_conflict");
-                else if (order.PaymentState != TxnState.Failed) PaymentFailed(order, result.ErrorCode);
+                else if (order.PaymentState != TxnState.Failed) await PaymentFailedAsync(order, result.ErrorCode, ct);
                 return;
 
             default:
@@ -116,13 +116,16 @@ public sealed class OrderTransitions(GridDbContext db, IOptions<BillPaymentOptio
         }
     }
 
-    private void PaymentFailed(Order order, string? code)
+    private async Task PaymentFailedAsync(Order order, string? code, CancellationToken ct)
     {
         order.PaymentState = TxnState.Failed;
         order.PaymentError = code ?? "hubtel.declined";
         order.NextCheckAt = null;
         if (order.Status == OrderStatus.AwaitingPayment) order.Status = OrderStatus.PaymentFailed;
         Event(order.Id, "PaymentFailed", order.PaymentError);
+        // The customer may have withdrawn their approval through the network; find out.
+        if (order.DirectDebit)
+            await QuickBuy.MandateService.WakeAsync(db, m => m.ConsumerId == order.ConsumerId && m.State == QuickBuy.MandateState.Approved, Now, ct);
     }
 
     // ---- Bill (paying the biller from the float) ----

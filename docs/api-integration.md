@@ -174,7 +174,7 @@ Bills are paid through Hubtel. The full contract, states and operations guide ar
 GET  /bill-products                    catalogue: code, lookup, amountRule, enabled
 GET  /payment-channels                 { channels[], suggested, payerPhone }
 POST /bill-lookups                     { productCode, accountNumber?, phoneNumber?, meterNumber? }   stateless
-POST /orders        Idempotency-Key    { productCode, amount, accountNumber?, phoneNumber?, meterNumber?, bundle?, channel?, savedAccountId?, propertyId? }
+POST /orders        Idempotency-Key    { productCode, amount, accountNumber?, phoneNumber?, meterNumber?, bundle?, channel?, savedAccountId?, propertyId?, directDebit? }
 GET  /orders/{id}                      poll until status is final
 GET  /orders?limit=&before=            GET /orders/{id}/receipt
 ```
@@ -426,6 +426,10 @@ accepts right now. `isFinance` reflects `Payments:FinanceOperators`, which `/ops
 | `payments.idempotency_required` / `payments.idempotency_conflict` | Missing `Idempotency-Key`, or the same key reused for a different order |
 | `payments.receipt_not_ready` | The order hasn't been paid yet |
 | `payments.provider_unavailable` | Hubtel didn't answer; try again shortly |
+| `quick_buy.unavailable` | Quick Buy is switched off or not offered to this number. Hide it |
+| `quick_buy.not_on` | The approval is missing or was withdrawn. Offer to turn it on |
+| `quick_buy.daily_limit`, `quick_buy.purchase_limit` | Over a Quick Buy limit. Offer the normal flow |
+| `quick_buy.code_invalid`, `quick_buy.code_attempts_exceeded` | Wrong approval code; too many means starting again |
 | `payments.rate_limited` | Too many orders or lookups in a minute |
 | `leads.unauthorized` | Website lead posted without the right `X-Grid-Web-Key` (**401**) |
 | `leads.rate_limited` | Too many website applications from one visitor IP (**429**) |

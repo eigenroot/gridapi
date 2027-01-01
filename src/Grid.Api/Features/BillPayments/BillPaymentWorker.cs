@@ -13,7 +13,7 @@ namespace Grid.Api.Features.BillPayments;
 /// database transaction, and a row committed as Submitting is never sent again.
 /// </summary>
 public sealed class BillPaymentProcessor(GridDbContext db, HubtelPayments hubtel, OrderTransitions transitions, CallbackUrls callbacks,
-    FulfilmentTexts texts, IOptions<BillPaymentOptions> options, TimeProvider time, ILogger<BillPaymentProcessor> logger)
+    FulfilmentTexts texts, QuickBuy.MandateService mandates, IOptions<BillPaymentOptions> options, TimeProvider time, ILogger<BillPaymentProcessor> logger)
 {
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(5);
     private BillPaymentOptions Config => options.Value;
@@ -24,7 +24,8 @@ public sealed class BillPaymentProcessor(GridDbContext db, HubtelPayments hubtel
         await RunAsync(db.Orders, CheckPaymentAsync, batchSize, ct)
         + await RunAsync(db.Bills, ProcessBillAsync, batchSize, ct)
         + await RunAsync(db.Refunds, ProcessRefundAsync, batchSize, ct)
-        + await RunAsync(db.FloatTransfers, CheckTransferAsync, batchSize, ct);
+        + await RunAsync(db.FloatTransfers, CheckTransferAsync, batchSize, ct)
+        + await RunAsync(db.Mandates, mandates.CheckAsync, batchSize, ct);
 
     private async Task<int> RunAsync<T>(DbSet<T> rows, Func<Guid, CancellationToken, Task> work, int batchSize, CancellationToken ct)
         where T : class, IScheduled

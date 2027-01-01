@@ -27,6 +27,7 @@ the app places a new one.
 | `bills` | Order, at most one | `state`, `attempts`, `client_reference` (renewed on a safe retry), `external_reference` (the biller's receipt) |
 | `refunds` | Order, at most one | `state` (`Failed` means finance must act), `method` (`Hubtel` or `Manual`), `error_code` |
 | `float_transfers` | Sweep from Collection to the float | `state`; at most one open at a time |
+| `mandates` | Customer who has turned on Quick Buy | `state`, `phone`, `channel`, `client_reference`; holds no money |
 | `order_events` | Thing that happened | Append-only, enforced by a database trigger |
 
 **Order `status`** is `AwaitingPayment` → `Processing` → `Completed`. It can also end at
@@ -48,7 +49,7 @@ All routes are under `/api/v1`, need a bearer token, and use the GRID envelope. 
 | `GET /bill-products` | Product codes, the lookup each needs, amount rules, and whether each is enabled. |
 | `GET /payment-channels` | `mtn-gh`, `vodafone-gh`, `tigo-gh`, plus the one suggested for your number. |
 | `POST /bill-lookups` | `{ productCode, accountNumber?, phoneNumber?, meterNumber? }` → name, `nameConfirmed`, `amountDue`, `bundles[]`, `amountRule`, `chargePercent`. Stores nothing. |
-| `POST /orders` + `Idempotency-Key` | `{ productCode, amount, accountNumber?, phoneNumber?, meterNumber?, bundle?, channel?, savedAccountId?, propertyId? }`. Sends the MoMo prompt and returns the order with `nextAction: ApproveOnPhone` and Hubtel's actual charge. |
+| `POST /orders` + `Idempotency-Key` | `{ productCode, amount, accountNumber?, phoneNumber?, meterNumber?, bundle?, channel?, savedAccountId?, propertyId?, directDebit? }`. Sends the MoMo prompt and returns the order with `nextAction: ApproveOnPhone` and Hubtel's actual charge. |
 | `GET /orders/{id}` | Poll until `status` is final. |
 | `GET /orders?limit=&before=` | Your history, newest first. |
 | `GET /orders/{id}/receipt` | Available once paid. The bill section appears when it's delivered. |
@@ -128,6 +129,54 @@ They go through the same SMS router as sign-in codes. A `FulfilmentSmsSent` even
 provider said, and stops a second send. Failed, declined and refunded orders send nothing. Turn it
 off with `Payments:FulfilmentSms=false`.
 
+## Quick Buy
+
+A customer approves GRID once, then types "GHS 2 airtime", checks a card and taps **Buy**. Hubtel
+Direct Debit takes the money with no PIN. It covers airtime and data for the customer's own MTN or
+Telecel number only, and is **off** until `QuickBuy:Enabled=true`.
+
+| Call | What it does |
+|---|---|
+| `GET /quick-buy` | `available`, `state` (`Off`, `Pending`, `Failed`, `On`), how to approve, the limits and what is left today. |
+| `POST /quick-buy/mandate` | The customer agreed in the app. Prompts their phone to approve, by USSD or a texted code as Hubtel decides. |
+| `POST /quick-buy/mandate/verify` | `{ code }`, the four digits when `approval.method` is `OTP`. Five tries. |
+| `DELETE /quick-buy/mandate` | Turns it off. Works even while Quick Buy is switched off. |
+| `POST /quick-buy/requests` | `{ text }` → `Ready`, `NeedsAmount`, `ChooseBundle` or `Unsupported`. Stores and charges nothing. |
+
+Buying is a normal `POST /orders` with `directDebit: true`, so delivery, refunds, texts and receipts
+are the same. There is no `nextAction`, because the wallet isn't prompted.
+
+- **Every debit is checked again when the order is placed**, whatever the app or the model said:
+  switched on, approved for this same number, own number, airtime or data, and both limits. The
+  daily total is read under a lock per customer. It counts every Quick Buy order since midnight
+  except failed payments, and leaves out Hubtel's charge.
+- **Only Hubtel's status API turns it on.** A callback (`/hubtel/callbacks/mandate/…`) just brings the
+  next status check forward. An approval nobody answers fails after 15 minutes.
+- **Turning off stops debits at once**, then cancels with Hubtel. The worker keeps trying if Hubtel
+  can't be reached. Deleting an account needs that cancellation confirmed first.
+- **A refused debit checks the mandate**, in case the customer withdrew it through their network.
+- **Reading requests.** A small OpenAI model returns only the kind, price, data size and whether it's
+  for someone else. Phone numbers are taken out first, and GRID never logs or stores the text. OpenAI
+  doesn't train on it, but can keep it up to 30 days to check for abuse. If the model is slow, down or unsure, the customer is asked to rephrase or use the normal flow.
+
+Measure the model with real phrasings before changing `QuickBuy:Model` or its instructions. This costs
+about a cent and needs `QUICK_BUY_TEST_KEY` set to an OpenAI API key:
+
+```
+dotnet test tests/Grid.Api.Tests --filter FullyQualifiedName~PhraseTests --logger "console;verbosity=detailed"
+```
+
+### Quick Buy pilot
+
+1. Set `QuickBuy__OpenAiApiKey`, `QuickBuy__PilotPhones__0` (and more) and `QuickBuy__Enabled=true`.
+   Only the pilot numbers see it. The worker must be running.
+2. Turn it on, then buy GHS 1 of airtime on MTN and on Telecel. **If a PIN prompt appears, stop**: the
+   feature doesn't work on that network.
+3. Note Hubtel's charge and how long delivery takes.
+4. Turn it off, confirm a debit is refused, and turn it on again.
+5. Force one failed delivery and confirm the refund arrives.
+6. Open it with `QuickBuy__OpenToEveryone=true`, once the privacy notice naming OpenAI is live.
+
 ## Finance
 
 Routes under `/api/v1/ops/finance` are open to the phone numbers listed in `Payments:FinanceOperators`.
@@ -172,6 +221,18 @@ Secrets belong only in `/opt/grid/.env`. See `deploy/.env.example`.
 | `Hubtel:FallbackReceiptEmail` | | Ghana Water needs an email |
 | `Hubtel:TimeoutSeconds` | `20` | |
 | `Hubtel:*BaseUrl`, `ServiceIds` | Hubtel's | |
+
+### Configuration (`QuickBuy`)
+
+| Key | Default | Purpose |
+|---|---|---|
+| `Enabled` | `false` | Allows new approvals and debits |
+| `OpenToEveryone` | `false` | When false, only `PilotPhones` see it |
+| `PilotPhones` | | Phone numbers |
+| `MaxPerPurchase`, `MaxPerDay` | `20`, `50` | GHS, before Hubtel's charge |
+| `Model` | `gpt-6-luna` | Reads requests |
+| `OpenAiApiKey` | | Required when enabled |
+| `TimeoutSeconds` | `6` | Per attempt; one retry |
 
 **Live calls only work from the Droplet.** Hubtel only answers whitelisted server IPs, so only the
 Droplet (`64.227.34.236`) can call it. Local runs and CI use
